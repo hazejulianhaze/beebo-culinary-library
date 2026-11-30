@@ -150,7 +150,11 @@ def ingest_book(
             blank_pages = ink_res["blank_text_pages"]
             pages = [(p["page"], p["text"]) for p in ink_res["pages"]]
         elif ext == ".pdf":
-            ink_res = extract_pdf_pages_and_audit_ink(src)
+            pdf_target = book_dir / f"{stem}.pdf"
+            if src.resolve() != pdf_target.resolve():
+                import shutil
+                shutil.copy2(src, pdf_target)
+            ink_res = extract_pdf_pages_and_audit_ink(pdf_target)
             blank_pages = ink_res["blank_text_pages"]
             pages = [(p["page"], p["text"]) for p in ink_res["pages"]]
         else:

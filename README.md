@@ -1,8 +1,8 @@
 # Beebo: Culinary Library
 
-A local, offline cookbook press and tactile recipe library inspired by mechanical tape-deck hardware (companion to [Beebo's Dial](https://github.com/hazejulianhaze/beebos-dial-kitchen-timer)).
+A local, offline cookbook press and PDF-first recipe library inspired by mechanical tape-deck hardware (companion to [Beebo's Dial](https://github.com/hazejulianhaze/beebos-dial-kitchen-timer)).
 
-Drop DRM-free `.pdf`, `.epub`, or `.md`/`.txt` cookbooks onto the 5-pass Press to turn them into clean Markdown recipe cards, 14-key structured JSON sidecars, cross-book dish clusters, and `< 1 ms` Share Cards — with deterministic guards that refuse to let an LLM alter a single measurement.
+Drop DRM-free `.pdf` or `.epub` cookbooks onto the 5-pass Press to build a searchable index of recipe cards, dish clusters, and 14-key metadata that **jump you straight to the real cookbook page in the PDF viewer** — with optional `< 1 ms` Share Cards and a 3D Batch-Scale Drum beside the page when you want to scale or print.
 
 > **Scope note:** Opinionated, Linux-first local tool — bring your own working [Ollama](https://ollama.com) setup; shared as-is.
 

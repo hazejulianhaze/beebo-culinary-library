@@ -22,7 +22,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from engine.chef_client import detect_best_model, generate_json, list_ollama_models, unload_model
-from engine.pdf_guard import has_pymupdf
+from engine.pdf_guard import has_pymupdf, pdf_page_count, render_pdf_page_png
 from engine.prompts import build_second_look_judge_prompt, is_chef_gemma_model
 from engine.library_db import (
     apply_second_look_repair,
@@ -197,6 +197,19 @@ def search_recipes(params: dict[str, list[str]]) -> list[dict[str, Any]]:
         conn.close()
 
 
+def find_book_pdf(book_stem: str) -> Path | None:
+    if not book_stem or ".." in book_stem or "/" in book_stem:
+        return None
+    bdir = VAULT_DIR / book_stem
+    if not bdir.is_dir():
+        return None
+    direct = bdir / f"{book_stem}.pdf"
+    if direct.is_file():
+        return direct
+    cands = sorted(bdir.glob("*.pdf"))
+    return cands[0] if cands else None
+
+
 def get_recipe_detail(card_key: str) -> dict[str, Any] | None:
     conn = _connect_db()
     try:
@@ -218,6 +231,8 @@ def get_recipe_detail(card_key: str) -> dict[str, Any] | None:
                 (d["cluster_name"], card_key),
             ).fetchall()
         ]
+        pdf_file = find_book_pdf(d["book_stem"])
+        total_pdf_pages = pdf_page_count(pdf_file) if pdf_file else 0
         return {
             "card_key": d["card_key"],
             "book_stem": d["book_stem"],
@@ -226,6 +241,9 @@ def get_recipe_detail(card_key: str) -> dict[str, Any] | None:
             "title": d["title"],
             "page": d["page"],
             "pages": json.loads(d["pages_json"] or "[1]"),
+            "has_pdf": pdf_file is not None,
+            "can_render_page_png": bool(pdf_file is not None and has_pymupdf()),
+            "pdf_page_count": total_pdf_pages,
             "cluster_name": d["cluster_name"],
             "is_favorite": bool(d["is_favorite"]),
             "has_omni": bool(d["structured_json"]),
@@ -358,6 +376,31 @@ class LibraryRequestHandler(BaseHTTPRequestHandler):
             if not detail:
                 return self._send_json({"error": "Recipe not found"}, HTTPStatus.NOT_FOUND)
             return self._send_json(detail)
+        if p == "/api/page-image":
+            book = (params.get("book", [""])[0] or "").strip()
+            page_num = int((params.get("page", ["1"])[0] or "1"))
+            dpi = int((params.get("dpi", ["150"])[0] or "150"))
+            pdf_file = find_book_pdf(book)
+            if not pdf_file:
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            rendered = render_pdf_page_png(pdf_file, page_num, dpi=dpi)
+            if not rendered:
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            png_bytes, total_pages = rendered
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(png_bytes)))
+            self.send_header("X-Total-Pages", str(total_pages))
+            self.send_header("Cache-Control", "public, max-age=3600")
+            self.end_headers()
+            self.wfile.write(png_bytes)
+            return
+        if p == "/api/book-pdf":
+            book = (params.get("book", [""])[0] or "").strip()
+            pdf_file = find_book_pdf(book)
+            if not pdf_file:
+                return self.send_error(HTTPStatus.NOT_FOUND)
+            return self._send_file(pdf_file, "application/pdf")
         if p == "/api/ingest/status":
             return self._send_json(dict(INGEST_STATE))
         if p == "/api/second-look":

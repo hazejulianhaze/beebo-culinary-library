@@ -785,9 +785,9 @@
           <h2 class="card-title" id="readerTitle" style="font-size:1.6rem"></h2>
         </div>
         <div class="no-print" style="display:flex;gap:7px;flex-wrap:wrap">
-          <button type="button" class="btn-chip active" id="tabShareCardBtn">Share Card</button>
-          <button type="button" class="btn-chip" id="tabMarkdownBtn">Markdown</button>
-          <button type="button" class="btn-chip" id="copyMdBtn">Copy MD</button>
+          <button type="button" class="btn-chip active" id="tabPdfBtn">Book Page (PDF)</button>
+          <button type="button" class="btn-chip" id="tabShareCardBtn">Share Card &amp; Scale</button>
+          <button type="button" class="btn-chip" id="tabMarkdownBtn">Index Card (.md)</button>
           <button type="button" class="btn-chip" onclick="window.print()">Print</button>
           <button type="button" class="btn-chip" id="closeReaderBtn">Close</button>
         </div>
@@ -797,7 +797,25 @@
 
       <div id="readerTimersRow" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
 
-      <div id="readerShareView">
+      <!-- PRIMARY VIEW: COOKBOOK PDF PAGE VIEWER -->
+      <div id="readerPdfView">
+        <div class="no-print" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:#141922;border:1px solid var(--border);border-radius:12px">
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+            <button type="button" class="btn-chip" id="pdfPrevBtn">← Prev Page</button>
+            <span id="pdfPageIndicator" style="font-family:var(--font-dial);font-weight:700;font-size:0.95rem;padding:0 6px;color:var(--accent-hover)">Page 1</span>
+            <button type="button" class="btn-chip" id="pdfNextBtn">Next Page →</button>
+            <span id="pdfRecipePagesRow" style="display:inline-flex;gap:5px;margin-left:4px"></span>
+          </div>
+          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
+            <button type="button" class="btn-chip" id="pdfSpreadBtn">2-Page Spread</button>
+            <a class="btn-chip" id="pdfRawLink" href="#" target="_blank" rel="noopener" style="text-decoration:none">Open Full PDF ↗</a>
+          </div>
+        </div>
+        <div id="pdfStage" style="background:#0d1016;border:1px solid var(--border);border-radius:14px;padding:14px;min-height:480px;display:flex;justify-content:center;align-items:flex-start;gap:12px;overflow:auto"></div>
+      </div>
+
+      <!-- SECONDARY VIEW: SHARE CARD & 3D SCALE DRUM -->
+      <div id="readerShareView" hidden>
         <div class="reader-grid">
           <div>
             <div class="no-print" style="margin-bottom:14px">
@@ -1184,6 +1202,8 @@
       fav: false,
       recipes: [],
       activeRecipe: null,
+      pdfPage: 1,
+      pdfSpread: false,
       scaleMult: 1
     };
 
@@ -1334,15 +1354,61 @@
       `).join('');
     }
 
+    function setReaderTab(tab) {
+      document.getElementById('readerPdfView').hidden = tab !== 'pdf';
+      document.getElementById('readerShareView').hidden = tab !== 'share';
+      document.getElementById('readerMarkdownView').hidden = tab !== 'md';
+      document.getElementById('tabPdfBtn').classList.toggle('active', tab === 'pdf');
+      document.getElementById('tabShareCardBtn').classList.toggle('active', tab === 'share');
+      document.getElementById('tabMarkdownBtn').classList.toggle('active', tab === 'md');
+    }
+
+    function renderPdfStage() {
+      const rec = state.activeRecipe;
+      if (!rec) return;
+      const stage = document.getElementById('pdfStage');
+      const total = rec.pdf_page_count || 0;
+      const pg = Math.max(1, total ? Math.min(total, state.pdfPage) : state.pdfPage);
+      state.pdfPage = pg;
+
+      document.getElementById('pdfPageIndicator').textContent =
+        total ? `Page ${pg}${state.pdfSpread && pg + 1 <= total ? '–' + (pg + 1) : ''} of ${total}` : `Page ${pg}`;
+      document.getElementById('pdfRawLink').href = `/api/book-pdf?book=${encodeURIComponent(rec.book_stem)}#page=${pg}`;
+      document.getElementById('pdfSpreadBtn').classList.toggle('active', state.pdfSpread);
+
+      const pagesRow = document.getElementById('pdfRecipePagesRow');
+      const spanPages = rec.pages || [rec.page];
+      pagesRow.innerHTML = spanPages.length > 1
+        ? spanPages.map(p => `<button type="button" class="tag-pill ${p === pg ? 'active' : ''}" data-jump-pg="${p}">p.${p}</button>`).join('')
+        : `<button type="button" class="tag-pill ${rec.page === pg ? 'active' : ''}" data-jump-pg="${rec.page}">Recipe p.${rec.page}</button>`;
+
+      if (!rec.has_pdf) {
+        stage.innerHTML = '<div style="padding:36px;color:var(--text-muted);text-align:center">This entry was imported from plain text/Markdown with no source PDF attached. Switch to <strong>Share Card &amp; Scale</strong> or <strong>Index Card (.md)</strong> above.</div>';
+        return;
+      }
+
+      if (rec.can_render_page_png) {
+        const wStyle = state.pdfSpread ? 'max-width:48.5%;height:auto;border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,0.65)' : 'max-width:min(760px,100%);height:auto;border-radius:8px;box-shadow:0 12px 34px rgba(0,0,0,0.65)';
+        let html = `<img src="/api/page-image?book=${encodeURIComponent(rec.book_stem)}&page=${pg}&dpi=150" alt="Page ${pg}" style="${wStyle}" />`;
+        if (state.pdfSpread && (!total || pg + 1 <= total)) {
+          html += `<img src="/api/page-image?book=${encodeURIComponent(rec.book_stem)}&page=${pg + 1}&dpi=150" alt="Page ${pg + 1}" style="${wStyle}" />`;
+        }
+        stage.innerHTML = html;
+      } else {
+        stage.innerHTML = `<iframe src="/api/book-pdf?book=${encodeURIComponent(rec.book_stem)}#page=${pg}" title="Cookbook PDF Page ${pg}" style="width:100%;height:70dvh;border:none;border-radius:8px;background:#fff"></iframe>`;
+      }
+    }
+
     async function openRecipe(cardKey) {
       const res = await fetch('/api/recipe?key=' + encodeURIComponent(cardKey));
       if (!res.ok) return;
       const rec = await res.json();
       state.activeRecipe = rec;
+      state.pdfPage = rec.page || 1;
       state.scaleMult = 1;
 
       const sc = rec.share_card || {};
-      document.getElementById('readerBookKicker').textContent = `${rec.book_title} · p.${rec.page} · ${sc.drafted_by === 'omni_fast_cpu' ? '<1ms 14-Key Omni' : 'CPU Markdown Card'}`;
+      document.getElementById('readerBookKicker').textContent = `${rec.book_title} · Book Page ${rec.page}`;
       document.getElementById('readerTitle').textContent = rec.title;
       document.getElementById('readerHeadnote').textContent = sc.headnote || '';
       document.getElementById('readerRawMarkdown').textContent = rec.markdown || '';
@@ -1357,6 +1423,7 @@
 
       scaleDrum.setItems(SCALE_STEPS, 2);
       renderReaderIngredients();
+      renderPdfStage();
 
       const eqWrap = document.getElementById('readerEquipmentWrap');
       const eqs = sc.equipment || [];
@@ -1372,10 +1439,8 @@
         `<button type="button" class="btn-chip" data-open-var="${escapeHtml(v.card_key)}">${escapeHtml(v.title)} · ${escapeHtml(v.book_title)}</button>`
       ).join('');
 
-      document.getElementById('readerShareView').hidden = false;
-      document.getElementById('readerMarkdownView').hidden = true;
-      document.getElementById('tabShareCardBtn').classList.add('active');
-      document.getElementById('tabMarkdownBtn').classList.remove('active');
+      document.getElementById('tabPdfBtn').hidden = !rec.has_pdf;
+      setReaderTab(rec.has_pdf ? 'pdf' : 'share');
       document.getElementById('readerModal').classList.add('open');
     }
 
@@ -1540,23 +1605,27 @@
       const btn = e.target.closest('[data-open-var]');
       if (btn) openRecipe(btn.dataset.openVar);
     });
-    document.getElementById('tabShareCardBtn').addEventListener('click', () => {
-      document.getElementById('readerShareView').hidden = false;
-      document.getElementById('readerMarkdownView').hidden = true;
-      document.getElementById('tabShareCardBtn').classList.add('active');
-      document.getElementById('tabMarkdownBtn').classList.remove('active');
+    document.getElementById('tabPdfBtn').addEventListener('click', () => setReaderTab('pdf'));
+    document.getElementById('tabShareCardBtn').addEventListener('click', () => setReaderTab('share'));
+    document.getElementById('tabMarkdownBtn').addEventListener('click', () => setReaderTab('md'));
+    document.getElementById('pdfPrevBtn').addEventListener('click', () => {
+      const step = state.pdfSpread ? 2 : 1;
+      state.pdfPage = Math.max(1, state.pdfPage - step);
+      renderPdfStage();
     });
-    document.getElementById('tabMarkdownBtn').addEventListener('click', () => {
-      document.getElementById('readerShareView').hidden = true;
-      document.getElementById('readerMarkdownView').hidden = false;
-      document.getElementById('tabMarkdownBtn').classList.add('active');
-      document.getElementById('tabShareCardBtn').classList.remove('active');
+    document.getElementById('pdfNextBtn').addEventListener('click', () => {
+      const step = state.pdfSpread ? 2 : 1;
+      const maxP = (state.activeRecipe && state.activeRecipe.pdf_page_count) || 9999;
+      state.pdfPage = Math.min(maxP, state.pdfPage + step);
+      renderPdfStage();
     });
-    document.getElementById('copyMdBtn').addEventListener('click', async (e) => {
-      if (!state.activeRecipe) return;
-      await navigator.clipboard.writeText(state.activeRecipe.markdown || '');
-      const b = e.currentTarget; const prev = b.textContent; b.textContent = 'Copied!';
-      setTimeout(() => { b.textContent = prev; }, 1200);
+    document.getElementById('pdfSpreadBtn').addEventListener('click', () => {
+      state.pdfSpread = !state.pdfSpread;
+      renderPdfStage();
+    });
+    document.getElementById('pdfRecipePagesRow').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-jump-pg]');
+      if (b) { state.pdfPage = Number(b.dataset.jumpPg); renderPdfStage(); }
     });
     document.getElementById('closeReaderBtn').addEventListener('click', () => document.getElementById('readerModal').classList.remove('open'));
     document.getElementById('readerModal').addEventListener('click', (e) => {
@@ -1610,6 +1679,9 @@
       if (e.key === 'Escape') {
         document.getElementById('readerModal').classList.remove('open');
         document.getElementById('settingsModal').classList.remove('open');
+      } else if (document.getElementById('readerModal').classList.contains('open') && !document.getElementById('readerPdfView').hidden) {
+        if (e.key === 'ArrowLeft') { document.getElementById('pdfPrevBtn').click(); }
+        if (e.key === 'ArrowRight') { document.getElementById('pdfNextBtn').click(); }
       }
     });
 

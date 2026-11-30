@@ -114,8 +114,14 @@ def test_end_to_end_server_sharecard_second_look_and_ingest(tmp_path: Path, monk
 
         with urllib.request.urlopen(f"{base}/api/recipe?key={found[0]['card_key']}", timeout=5) as r:
             detail = json.loads(r.read().decode("utf-8"))
+        assert detail["has_pdf"] is True
         assert detail["share_card"]["drafted_by"] == "omni_fast_cpu"
         assert detail["share_card"]["servings"] == 6
+
+        with urllib.request.urlopen(f"{base}/api/page-image?book=boston-cooking-school-1896&page=21", timeout=5) as r:
+            png = r.read()
+            assert r.headers.get("Content-Type") == "image/png"
+            assert png.startswith(b"\x89PNG")
 
         # Apply 1-click Second Look verified repair on Apple Pie
         req = urllib.request.Request(

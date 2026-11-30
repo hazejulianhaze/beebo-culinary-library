@@ -30,6 +30,32 @@ def has_pymupdf() -> bool:
     return pymupdf is not None
 
 
+def render_pdf_page_png(pdf_path: Path, page_num: int, dpi: int = 150) -> tuple[bytes, int] | None:
+    """Render 1-indexed `page_num` from `pdf_path` as PNG bytes, returning `(png_bytes, total_pages)`."""
+    if pymupdf is None or not pdf_path.is_file():
+        return None
+    doc = pymupdf.open(str(pdf_path))
+    try:
+        total = len(doc)
+        if total == 0:
+            return None
+        idx = max(0, min(total - 1, int(page_num) - 1))
+        pix = doc[idx].get_pixmap(dpi=max(72, min(240, int(dpi))), alpha=False)
+        return pix.tobytes("png"), total
+    finally:
+        doc.close()
+
+
+def pdf_page_count(pdf_path: Path) -> int:
+    if pymupdf is None or not pdf_path.is_file():
+        return 0
+    doc = pymupdf.open(str(pdf_path))
+    try:
+        return len(doc)
+    finally:
+        doc.close()
+
+
 def page_ink_ratio(page: Any, dpi: int = 42, body_only: bool = True) -> float:
     """Return fraction of dark (<242) pixels in rendered page body (7% top/bottom trimmed)."""
     pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
