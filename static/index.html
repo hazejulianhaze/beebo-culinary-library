@@ -1,0 +1,1619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#141820" />
+  <title>Beebo: Culinary Library</title>
+  <meta name="description" content="Local V3.2 cookbook ingest engine and tactile mechanical recipe library." />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <style>
+    /* Insulindian Phasmid Palette — inherited from Beebo's Dial v4.2.4 */
+    :root {
+      --bg-base: #141820;
+      --bg-panel: rgba(28, 34, 44, 0.88);
+      --bg-header: rgba(34, 42, 55, 0.92);
+      --bg-card: rgba(36, 44, 57, 0.90);
+      --bg-card-hover: #2c3546;
+      --bg-elevated: #2c3546;
+      --border: #333d4f;
+      --border-light: #445066;
+      --text: #f0eade;
+      --text-muted: #8e94a0;
+      --text-dim: #69707d;
+      --accent: #eea230;
+      --accent-hover: #f8b748;
+      --selection: #e29224;
+      --accent-glow: rgba(238, 162, 48, 0.28);
+      --danger: #e04836;
+      --success: #58b87c;
+      --link-blue: #4ca4cc;
+      --visited-purple: #9e86ba;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --font-dial: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+      --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+      --spring-ease: cubic-bezier(0.22, 1.35, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      font-variant-numeric: tabular-nums;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg-base);
+      color: var(--text);
+      font-family: var(--font-sans);
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 1.5px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    #auroraCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.92;
+    }
+
+    body.hp-mode #auroraCanvas,
+    body.off-ambient #auroraCanvas {
+      display: none !important;
+    }
+
+    body.hp-mode * {
+      animation: none !important;
+      transition: none !important;
+    }
+
+    @keyframes logo-breathe {
+      from { box-shadow: 0 0 8px var(--accent-glow); }
+      to   { box-shadow: 0 0 18px var(--accent-glow); }
+    }
+
+    /* Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 11px 18px;
+      background: var(--bg-header);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.06rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent);
+      padding: 2px;
+      border-radius: 9px;
+      background: radial-gradient(circle at 50% 42%, var(--accent-glow) 0%, #161b24 82%);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      animation: logo-breathe 4s ease-in-out infinite alternate;
+    }
+
+    .brand-logo img { width: 100%; height: 100%; display: block; }
+
+    .brand-sub {
+      font-size: 0.74rem;
+      font-weight: 650;
+      color: var(--text-muted);
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(20, 24, 32, 0.55);
+    }
+
+    .topbar-nav, .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .btn-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-elevated);
+      color: var(--text);
+      border: 1px solid var(--border-light);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 0.82rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: transform 0.2s var(--spring-ease), border-color 0.18s, background 0.18s;
+    }
+
+    .btn-chip:hover { border-color: var(--accent); }
+    .btn-chip:active { transform: scale(0.93); }
+
+    .btn-chip.active {
+      background: color-mix(in srgb, var(--accent) 22%, #1d2430);
+      color: var(--accent-hover);
+      border-color: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent-hover), var(--selection));
+      color: #12161d;
+      border-color: var(--accent-hover);
+      font-weight: 800;
+    }
+
+    .btn-primary:hover { filter: brightness(1.05); }
+
+    .badge-count {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(224, 72, 54, 0.22);
+      color: #ff8e80;
+      border: 1px solid rgba(224, 72, 54, 0.45);
+    }
+
+    /* Mini Dial Kitchen Timer Pill in Header */
+    .mini-timer-pill {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(20, 24, 32, 0.88);
+      border: 1.5px solid var(--accent);
+      box-shadow: 0 0 14px var(--accent-glow);
+      font-size: 0.8rem;
+      font-weight: 750;
+      cursor: pointer;
+    }
+    .mini-timer-pill.visible { display: inline-flex; }
+    .mini-timer-pill.ringing {
+      border-color: var(--danger);
+      background: rgba(224, 72, 54, 0.22);
+    }
+    .mini-timer-digits {
+      font-family: var(--font-dial);
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--accent-hover);
+    }
+
+    /* Main Shell */
+    .shell {
+      position: relative;
+      z-index: 2;
+      max-width: 1260px;
+      margin: 0 auto;
+      padding: 18px 18px 64px;
+    }
+
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      backdrop-filter: blur(10px);
+      margin-bottom: 16px;
+    }
+
+    .view-section { display: none; }
+    .view-section.active { display: block; }
+
+    /* Search & Filter Deck */
+    .search-row {
+      display: grid;
+      grid-template-columns: 1fr auto auto auto;
+      gap: 9px;
+      align-items: center;
+    }
+
+    @media (max-width: 760px) {
+      .search-row { grid-template-columns: 1fr 1fr; }
+      .search-row .search-input-wrap { grid-column: 1 / -1; }
+    }
+
+    .input-field, .select-field {
+      width: 100%;
+      background: #141922;
+      color: var(--text);
+      border: 1px solid var(--border-light);
+      border-radius: 11px;
+      padding: 9px 13px;
+      font-size: 0.9rem;
+    }
+
+    .input-field::placeholder { color: var(--text-dim); }
+
+    .facet-strip {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      align-items: center;
+    }
+
+    .facet-kicker {
+      font-size: 0.68rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .tag-pill {
+      background: rgba(20, 25, 34, 0.72);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.75rem;
+      font-weight: 650;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .tag-pill:hover { color: var(--text); border-color: var(--border-light); }
+    .tag-pill.active {
+      background: color-mix(in srgb, var(--accent) 22%, #141922);
+      color: var(--accent-hover);
+      border-color: var(--accent);
+    }
+
+    /* 3D Cylindrical Mechanical Drum Wheel (from Beebo's Dial) */
+    .drum-viewport {
+      width: 100%;
+      height: 178px;
+      position: relative;
+      overflow: hidden;
+      perspective: 620px;
+      cursor: ns-resize;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #0a0d12 0%, #1c222c 50%, #0a0d12 100%);
+      border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+      user-select: none;
+      touch-action: none;
+    }
+
+    .drum-viewport.compact { height: 146px; }
+
+    .drum-viewport::before {
+      content: "";
+      position: absolute;
+      left: 11px;
+      right: 11px;
+      top: 50%;
+      height: 44px;
+      transform: translateY(-50%);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      border-top: 1.5px solid color-mix(in srgb, var(--accent-hover) 68%, transparent);
+      border-bottom: 1.5px solid color-mix(in srgb, var(--accent-hover) 68%, transparent);
+      border-radius: 8px;
+      pointer-events: none;
+      z-index: 2;
+      box-shadow: 0 0 9px var(--accent-glow);
+    }
+
+    .drum-viewport::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(10, 13, 18, 0.92) 0%,
+        rgba(10, 13, 18, 0.18) 28%,
+        rgba(10, 13, 18, 0.0) 50%,
+        rgba(10, 13, 18, 0.18) 72%,
+        rgba(10, 13, 18, 0.92) 100%
+      );
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .drum-rail {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 8px;
+      background-image: repeating-linear-gradient(
+        180deg,
+        rgba(240, 234, 222, 0.18) 0px,
+        rgba(240, 234, 222, 0.18) 3px,
+        transparent 3px,
+        transparent 9px
+      );
+      z-index: 2;
+      pointer-events: none;
+    }
+    .drum-rail.left { left: 3px; }
+    .drum-rail.right { right: 3px; }
+
+    .drum-wheel-items {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transform-style: preserve-3d;
+      z-index: 1;
+    }
+
+    .drum-slot {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      text-align: center;
+      font-family: var(--font-dial);
+      font-size: 1.12rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      backface-visibility: hidden;
+      pointer-events: none;
+    }
+
+    .drum-slot.center {
+      color: var(--accent-hover);
+      font-size: 1.24rem;
+      text-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    /* Recipe Grid */
+    .recipe-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
+      gap: 12px;
+    }
+
+    .recipe-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      transition: transform 0.18s var(--spring-ease), border-color 0.18s, background 0.18s;
+    }
+
+    .recipe-card:hover {
+      background: var(--bg-card-hover);
+      border-color: color-mix(in srgb, var(--accent) 62%, var(--border-light));
+      transform: translateY(-2px);
+    }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-family: var(--font-dial);
+      font-size: 1.08rem;
+      font-weight: 700;
+      line-height: 1.26;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .fav-star {
+      background: transparent;
+      border: none;
+      color: var(--text-dim);
+      font-size: 1.12rem;
+      cursor: pointer;
+      padding: 0 2px;
+      line-height: 1;
+    }
+    .fav-star.on { color: var(--accent-hover); }
+
+    .card-book {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    .card-headnote {
+      font-size: 0.81rem;
+      color: #c7c1b5;
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .card-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 0.73rem;
+      color: var(--text-muted);
+    }
+
+    .omni-pill {
+      font-size: 0.66rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(88, 184, 124, 0.16);
+      color: var(--success);
+      border: 1px solid rgba(88, 184, 124, 0.36);
+    }
+
+    /* Press (Drop & Ingest) */
+    .drop-zone {
+      border: 2px dashed var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 32px 20px;
+      text-align: center;
+      background: rgba(20, 25, 34, 0.55);
+      transition: border-color 0.2s, background 0.2s;
+      cursor: pointer;
+    }
+    .drop-zone.dragover {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, #141922);
+    }
+
+    .pass-track {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 14px;
+    }
+    @media (max-width: 680px) {
+      .pass-track { grid-template-columns: 1fr; }
+    }
+    .pass-step {
+      padding: 10px 11px;
+      border-radius: 11px;
+      background: #141922;
+      border: 1px solid var(--border);
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+    .pass-step.done {
+      border-color: rgba(88, 184, 124, 0.55);
+      color: var(--success);
+    }
+    .pass-step.current {
+      border-color: var(--accent);
+      color: var(--accent-hover);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    /* Modal / Reader Sheet */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(10, 13, 18, 0.78);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-sheet {
+      width: min(940px, 100%);
+      max-height: 90dvh;
+      overflow-y: auto;
+      background: #1b212c;
+      border: 1.5px solid var(--border-light);
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 0 24px 68px rgba(0, 0, 0, 0.72);
+    }
+
+    .modal-sheet.narrow { width: min(460px, 100%); }
+
+    .reader-grid {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 20px;
+      margin-top: 16px;
+    }
+    @media (max-width: 760px) {
+      .reader-grid { grid-template-columns: 1fr; }
+    }
+
+    .ing-list {
+      list-style: none;
+      padding: 0;
+      margin: 8px 0 16px;
+    }
+    .ing-list li {
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(68, 80, 102, 0.35);
+      font-size: 0.89rem;
+      line-height: 1.42;
+    }
+
+    .step-list {
+      padding-left: 20px;
+      margin: 8px 0;
+    }
+    .step-list li {
+      margin-bottom: 12px;
+      font-size: 0.94rem;
+      line-height: 1.62;
+      color: #eae3d5;
+    }
+
+    .time-badge-btn {
+      background: rgba(238, 162, 48, 0.14);
+      border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
+      color: var(--accent-hover);
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .time-badge-btn:hover { background: rgba(238, 162, 48, 0.25); }
+
+    pre.md-source {
+      background: #11151d;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      line-height: 1.55;
+      color: #d8d2c5;
+      white-space: pre-wrap;
+    }
+
+    /* Second Look Cards */
+    .sl-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 15px;
+      margin-bottom: 12px;
+    }
+    .sl-columns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 10px;
+    }
+    @media (max-width: 760px) {
+      .sl-columns { grid-template-columns: 1fr; }
+    }
+
+    .scheme-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .scheme-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    @media print {
+      #auroraCanvas, .topbar, .shell { display: none !important; }
+      .modal-backdrop { position: static; background: #fff; padding: 0; display: block !important; }
+      .modal-sheet { max-height: none; box-shadow: none; border: none; background: #fff; color: #111; }
+      .step-list li, .card-title { color: #111 !important; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="auroraCanvas"></canvas>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" title="Beebo: Culinary Library">
+        <img src="/icon.svg" alt="Beebo Press Icon" />
+      </div>
+      <span>Beebo: Culinary Library</span>
+      <span class="brand-sub" id="libraryStatPill">Loading...</span>
+    </div>
+
+    <nav class="topbar-nav" aria-label="Primary sections">
+      <button type="button" class="btn-chip active" data-view="library">Library</button>
+      <button type="button" class="btn-chip" data-view="press">Press (Ingest)</button>
+      <button type="button" class="btn-chip" data-view="secondlook">
+        Second Look <span class="badge-count" id="slBadge" hidden>0</span>
+      </button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button type="button" class="mini-timer-pill" id="miniTimerPill" title="Click to pause/resume; double-click to clear">
+        <span id="miniTimerLabel">Cook</span>
+        <span class="mini-timer-digits" id="miniTimerDigits">00:00</span>
+      </button>
+      <button type="button" class="btn-chip" id="toggleReelBtn" title="Open 3D Mechanical Dinner Reel">Spin Reel</button>
+      <button type="button" class="btn-chip" id="settingsBtn" title="Appearance & Performance">Dial Settings</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- VIEW 1: LIBRARY -->
+    <section class="view-section active" id="view-library">
+      <div class="panel" id="reelPanel" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+          <div>
+            <div class="facet-kicker">Mechanical Dinner Reel</div>
+            <div style="font-size:0.84rem;color:var(--text-muted)">Drag the drum, scroll your wheel, or flick Spin to pick from the current shelf.</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn-chip btn-primary" id="spinActionBtn">Flick Drum</button>
+            <button type="button" class="btn-chip" id="openReelSelectionBtn">Open Dish</button>
+          </div>
+        </div>
+        <div class="drum-viewport" id="dinnerDrum" tabindex="0" aria-label="3D Recipe Selection Drum">
+          <div class="drum-rail left"></div>
+          <div class="drum-rail right"></div>
+          <div class="drum-wheel-items" id="dinnerDrumItems"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="search-row">
+          <div class="search-input-wrap">
+            <input type="search" id="searchInput" class="input-field" placeholder="Search dishes, ingredients, techniques, or cookbooks..." />
+          </div>
+          <select id="bookSelect" class="select-field" aria-label="Filter by book">
+            <option value="">All Cookbooks</option>
+          </select>
+          <button type="button" class="btn-chip" id="favFilterBtn">★ Favorites</button>
+          <button type="button" class="btn-chip" id="clearFiltersBtn">Reset</button>
+        </div>
+
+        <div class="facet-strip" id="facetStrip"></div>
+        <div class="facet-strip" id="clusterStrip"></div>
+      </div>
+
+      <div class="recipe-grid" id="recipeGrid"></div>
+    </section>
+
+    <!-- VIEW 2: PRESS (5-PASS BOOK INGEST) -->
+    <section class="view-section" id="view-press">
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+          <div>
+            <h2 style="margin:0;font-family:var(--font-dial);font-size:1.35rem">5-Pass Cookbook Press</h2>
+            <p style="margin:5px 0 0;font-size:0.86rem;color:var(--text-muted)">
+              Drop a DRM-free <code>.pdf</code>, <code>.epub</code>, or <code>.md</code>/<code>.txt</code> manuscript. AI proposes structure; deterministic guards verify ink, taxonomy, and exact ingredient quantities.
+            </p>
+          </div>
+          <div id="runtimeBadges" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;margin-bottom:14px">
+          <input type="text" id="ingestTitleInput" class="input-field" placeholder="Optional book title override (e.g. Sunday Baking)" />
+          <select id="ingestModelSelect" class="select-field" aria-label="Model tier">
+            <option value="">Auto-detect (Chef Gemma V3.2 -> 8GB Fallback)</option>
+          </select>
+          <label class="btn-chip" style="user-select:none">
+            <input type="checkbox" id="ingestOfflineCheck" /> Offline Heuristic (0 VRAM)
+          </label>
+        </div>
+
+        <div class="drop-zone" id="dropZone">
+          <input type="file" id="bookFileInput" accept=".pdf,.epub,.md,.txt" hidden />
+          <div style="font-family:var(--font-dial);font-size:1.18rem;font-weight:700;color:var(--accent-hover)">
+            Drop Cookbook PDF / EPUB / Markdown Here — or Click to Browse
+          </div>
+          <div style="font-size:0.8rem;color:var(--text-muted);margin-top:6px">
+            Automatically unloads Ollama back to 0 MB VRAM as soon as indexing completes.
+          </div>
+        </div>
+
+        <div class="pass-track" id="passTrack">
+          <div class="pass-step" data-step="1"><strong>Pass 1</strong><br/>Ink Gate &amp; OCR</div>
+          <div class="pass-step" data-step="2"><strong>Pass 2</strong><br/>Windowed Spans</div>
+          <div class="pass-step" data-step="3"><strong>Pass 3</strong><br/>3-Checklist Tags</div>
+          <div class="pass-step" data-step="4"><strong>Pass 4</strong><br/>14-Key Omni Guard</div>
+          <div class="pass-step" data-step="5"><strong>Pass 5</strong><br/>FTS5 &amp; 0 MB VRAM</div>
+        </div>
+        <div id="ingestStatusText" style="margin-top:12px;font-size:0.84rem;color:var(--text-muted)"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: SECOND LOOK -->
+    <section class="view-section" id="view-secondlook">
+      <div class="panel">
+        <h2 style="margin:0;font-family:var(--font-dial);font-size:1.35rem">Second Look Quality Queue</h2>
+        <p style="margin:5px 0 0;font-size:0.86rem;color:var(--text-muted)">
+          Cards flagged by deterministic checks (dropped page-boundary lines, split fractions, or short bodies). Verified repairs never alter quantities without source OCR proof.
+        </p>
+      </div>
+      <div id="secondLookList"></div>
+    </section>
+  </main>
+
+  <!-- READER & SHARE CARD MODAL -->
+  <div class="modal-backdrop" id="readerModal">
+    <div class="modal-sheet">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <div class="facet-kicker" id="readerBookKicker"></div>
+          <h2 class="card-title" id="readerTitle" style="font-size:1.6rem"></h2>
+        </div>
+        <div class="no-print" style="display:flex;gap:7px;flex-wrap:wrap">
+          <button type="button" class="btn-chip active" id="tabShareCardBtn">Share Card</button>
+          <button type="button" class="btn-chip" id="tabMarkdownBtn">Markdown</button>
+          <button type="button" class="btn-chip" id="copyMdBtn">Copy MD</button>
+          <button type="button" class="btn-chip" onclick="window.print()">Print</button>
+          <button type="button" class="btn-chip" id="closeReaderBtn">Close</button>
+        </div>
+      </div>
+
+      <p id="readerHeadnote" style="font-size:0.92rem;color:#cbc4b6;line-height:1.55;margin:10px 0 12px"></p>
+
+      <div id="readerTimersRow" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"></div>
+
+      <div id="readerShareView">
+        <div class="reader-grid">
+          <div>
+            <div class="no-print" style="margin-bottom:14px">
+              <div class="facet-kicker" style="margin-bottom:6px">Batch Scale Drum (<span id="scaleReadout">1×</span>)</div>
+              <div class="drum-viewport compact" id="scaleDrum" tabindex="0" aria-label="Batch Scale Multiplier Drum">
+                <div class="drum-rail left"></div>
+                <div class="drum-rail right"></div>
+                <div class="drum-wheel-items" id="scaleDrumItems"></div>
+              </div>
+            </div>
+
+            <div class="facet-kicker">Ingredients</div>
+            <div id="readerIngredients"></div>
+
+            <div id="readerEquipmentWrap" hidden>
+              <div class="facet-kicker">Equipment</div>
+              <div id="readerEquipment" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="facet-kicker">Method</div>
+            <ol class="step-list" id="readerSteps"></ol>
+
+            <div id="readerVariantsWrap" hidden style="margin-top:20px;padding-top:14px;border-top:1px solid var(--border)">
+              <div class="facet-kicker">Cross-Book Dish Family Variants</div>
+              <div id="readerVariants" style="display:flex;gap:7px;flex-wrap:wrap;margin-top:8px"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="readerMarkdownView" hidden>
+        <pre class="md-source" id="readerRawMarkdown"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- DIAL SETTINGS MODAL -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal-sheet narrow">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <h3 style="margin:0;font-family:var(--font-dial)">Dial Appearance &amp; Motion</h3>
+        <button type="button" class="btn-chip" id="closeSettingsBtn">Done</button>
+      </div>
+
+      <div class="facet-kicker">Color Scheme (Beebo's Dial v4.2)</div>
+      <div class="scheme-row" id="schemeRow">
+        <button type="button" class="btn-chip" data-scheme="amber"><span class="scheme-dot" style="background:#eea230"></span>Amber</button>
+        <button type="button" class="btn-chip" data-scheme="slate"><span class="scheme-dot" style="background:#4ca4cc"></span>Slate</button>
+        <button type="button" class="btn-chip" data-scheme="reed"><span class="scheme-dot" style="background:#58b87c"></span>Reed</button>
+        <button type="button" class="btn-chip" data-scheme="violet"><span class="scheme-dot" style="background:#9e86ba"></span>Violet</button>
+        <button type="button" class="btn-chip" data-scheme="gold"><span class="scheme-dot" style="background:#ffd700"></span>Gold</button>
+        <button type="button" class="btn-chip" data-scheme="blossom"><span class="scheme-dot" style="background:#f0b8d0"></span>Blossom</button>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px">
+        <span style="font-size:0.86rem">Aurora Borealis Smoke</span>
+        <button type="button" class="btn-chip" id="toggleAmbientBtn">On</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+        <span style="font-size:0.86rem">High-Perf / Reduced Motion</span>
+        <button type="button" class="btn-chip" id="toggleHpBtn">Off</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ===== 1. Color Schemes & Aurora Borealis Shader (from Beebo's Dial v4.2.4) =====
+    const SETTINGS_KEY = 'beebo_culinary_library_settings_v1';
+    const COLOR_SCHEMES = {
+      amber:   { accent: '#eea230', hover: '#f8b748', selection: '#e29224', glow: 'rgba(238, 162, 48, 0.28)' },
+      slate:   { accent: '#4ca4cc', hover: '#8fd4f5', selection: '#2f7ea8', glow: 'rgba(76, 164, 204, 0.28)' },
+      reed:    { accent: '#58b87c', hover: '#7ed79f', selection: '#3f9e63', glow: 'rgba(88, 184, 124, 0.28)' },
+      violet:  { accent: '#9e86ba', hover: '#bda6d6', selection: '#7f66a3', glow: 'rgba(158, 134, 186, 0.28)' },
+      gold:    { accent: '#ffd700', hover: '#ffe873', selection: '#c9a227', glow: 'rgba(255, 215, 0, 0.32)' },
+      blossom: { accent: '#f0b8d0', hover: '#ffd3e6', selection: '#dd8fb4', glow: 'rgba(240, 184, 208, 0.30)' }
+    };
+    const AURORA_PALETTES = {
+      amber:   { core: [1.00, 0.93, 0.68], mid: [0.96, 0.66, 0.18], accent: [0.76, 0.48, 0.68], deep: [0.34, 0.18, 0.42] },
+      slate:   { core: [0.70, 0.96, 1.00], mid: [0.24, 0.70, 1.00], accent: [0.54, 0.40, 1.00], deep: [0.20, 0.15, 0.68] },
+      reed:    { core: [0.72, 1.00, 0.85], mid: [0.22, 0.86, 0.55], accent: [0.10, 0.74, 0.86], deep: [0.06, 0.32, 0.54] },
+      violet:  { core: [0.95, 0.84, 1.00], mid: [0.68, 0.45, 1.00], accent: [0.92, 0.36, 0.72], deep: [0.26, 0.13, 0.64] },
+      gold:    { core: [1.00, 0.98, 0.84], mid: [0.98, 0.84, 0.16], accent: [0.66, 0.68, 0.88], deep: [0.38, 0.28, 0.44] },
+      blossom: { core: [1.00, 0.92, 0.96], mid: [0.96, 0.58, 0.80], accent: [0.74, 0.40, 0.90], deep: [0.42, 0.14, 0.48] }
+    };
+
+    const settings = Object.assign(
+      { scheme: 'amber', ambient: true, hp: false },
+      JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')
+    );
+
+    function applySettings() {
+      const sch = COLOR_SCHEMES[settings.scheme] || COLOR_SCHEMES.amber;
+      const root = document.documentElement;
+      root.style.setProperty('--accent', sch.accent);
+      root.style.setProperty('--accent-hover', sch.hover);
+      root.style.setProperty('--selection', sch.selection);
+      root.style.setProperty('--accent-glow', sch.glow);
+      document.body.classList.toggle('hp-mode', !!settings.hp);
+      document.body.classList.toggle('off-ambient', !settings.ambient);
+      document.querySelectorAll('#schemeRow [data-scheme]').forEach(b => {
+        b.classList.toggle('active', b.dataset.scheme === settings.scheme);
+      });
+      document.getElementById('toggleAmbientBtn').textContent = settings.ambient ? 'On' : 'Off';
+      document.getElementById('toggleHpBtn').textContent = settings.hp ? 'On' : 'Off';
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    }
+    applySettings();
+
+    (function initAurora() {
+      const canvas = document.getElementById('auroraCanvas');
+      let gl = null;
+      try { gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false }); } catch (_) {}
+      if (!gl) return;
+      const vsSrc = 'attribute vec2 a_pos; void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }';
+      const fsSrc = [
+        'precision highp float;',
+        'uniform vec2 u_res; uniform float u_time; uniform vec3 u_core; uniform vec3 u_mid; uniform vec3 u_accent; uniform vec3 u_deep;',
+        'vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;} vec2 mod289(vec2 x){return x-floor(x*(1.0/289.0))*289.0;}',
+        'vec3 permute(vec3 x){return mod289(((x*34.0)+10.0)*x);}',
+        'float snoise(vec2 v){ const vec4 C=vec4(0.211324865,0.366025403,-0.577350269,0.024390243);',
+        '  vec2 i=floor(v+dot(v,C.yy)); vec2 x0=v-i+dot(i,C.xx); vec2 i1=(x0.x>x0.y)?vec2(1.0,0.0):vec2(0.0,1.0);',
+        '  vec4 x12=x0.xyxy+C.xxzz; x12.xy-=i1; i=mod289(i);',
+        '  vec3 p=permute(permute(i.y+vec3(0.0,i1.y,1.0))+i.x+vec3(0.0,i1.x,1.0));',
+        '  vec3 m=max(0.5-vec3(dot(x0,x0),dot(x12.xy,x12.xy),dot(x12.zw,x12.zw)),0.0); m=m*m; m=m*m;',
+        '  vec3 x=2.0*fract(p*C.www)-1.0; vec3 h=abs(x)-0.5; vec3 ox=floor(x+0.5); vec3 a0=x-ox;',
+        '  m*=1.7928429-0.8537347*(a0*a0+h*h); vec3 g; g.x=a0.x*x0.x+h.x*x0.y; g.yz=a0.yz*x12.xz+h.yz*x12.yw;',
+        '  return 0.5+0.5*130.0*dot(m,g); }',
+        'void main(){ vec2 uv=gl_FragCoord.xy/max(u_res,vec2(1.0)); float v=uv.y;',
+        '  float fade=pow(1.0-smoothstep(0.0,0.58,v),2.2); if(fade<=0.0001){gl_FragColor=vec4(0.0);return;}',
+        '  float n1=snoise(vec2(uv.x*2.4+u_time*0.04, v*1.6-u_time*0.08));',
+        '  float n2=snoise(vec2(uv.x*3.7-u_time*0.05, v*2.1-u_time*0.06));',
+        '  float veil=pow(0.5+0.5*sin((uv.x+n1*0.22)*6.2+u_time*0.18),1.8)*fade;',
+        '  vec3 col=u_deep*fade*0.35 + u_mid*veil*0.55 + u_accent*(n2*veil)*0.45 + u_core*pow(veil,2.4)*0.32;',
+        '  col=col/(1.0+col*0.65); float a=clamp(max(col.r,max(col.g,col.b)),0.0,1.0); gl_FragColor=vec4(col,a); }'
+      ].join('\n');
+      function sh(t, s){ const o=gl.createShader(t); gl.shaderSource(o,s); gl.compileShader(o); return gl.getShaderParameter(o,gl.COMPILE_STATUS)?o:null; }
+      const prog = gl.createProgram();
+      const vs = sh(gl.VERTEX_SHADER, vsSrc), fs = sh(gl.FRAGMENT_SHADER, fsSrc);
+      if (!vs || !fs) return;
+      gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+      gl.useProgram(prog);
+      const aPos = gl.getAttribLocation(prog, 'a_pos');
+      gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+      const uRes = gl.getUniformLocation(prog, 'u_res'), uTime = gl.getUniformLocation(prog, 'u_time');
+      const uCore = gl.getUniformLocation(prog, 'u_core'), uMid = gl.getUniformLocation(prog, 'u_mid');
+      const uAcc = gl.getUniformLocation(prog, 'u_accent'), uDeep = gl.getUniformLocation(prog, 'u_deep');
+
+      function resize(){
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5) * 0.55;
+        canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+        canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      }
+      window.addEventListener('resize', resize); resize();
+
+      const t0 = performance.now();
+      function frame(now){
+        if (!settings.hp && settings.ambient && !document.hidden) {
+          const pal = AURORA_PALETTES[settings.scheme] || AURORA_PALETTES.amber;
+          gl.uniform2f(uRes, canvas.width, canvas.height);
+          gl.uniform1f(uTime, (now - t0) * 0.001);
+          gl.uniform3fv(uCore, pal.core); gl.uniform3fv(uMid, pal.mid);
+          gl.uniform3fv(uAcc, pal.accent); gl.uniform3fv(uDeep, pal.deep);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })();
+
+    // ===== 2. Reusable 3D Cylindrical Mechanical Drum Controller =====
+    function createDrumWheel(viewportEl, itemsContainerEl, onSelect) {
+      let items = [];
+      let pos = 0;
+      let vel = 0;
+      let dragging = false;
+      let lastY = 0;
+      let animId = null;
+
+      function render() {
+        if (!items.length) {
+          itemsContainerEl.innerHTML = '<div class="drum-slot center">No matching items</div>';
+          return;
+        }
+        const n = items.length;
+        const centerIdx = ((Math.round(pos) % n) + n) % n;
+        const frac = pos - Math.round(pos);
+        let html = '';
+        for (let off = -3; off <= 3; off++) {
+          const idx = ((Math.round(pos) + off) % n + n) % n;
+          const angle = (off - frac) * 24;
+          if (Math.abs(angle) > 78) continue;
+          const rad = angle * Math.PI / 180;
+          const y = Math.sin(rad) * 68;
+          const z = (Math.cos(rad) - 1) * 68;
+          const op = Math.max(0.12, Math.cos(rad));
+          const cls = off === 0 ? 'drum-slot center' : 'drum-slot';
+          html += `<div class="${cls}" style="transform:translate3d(0,${y.toFixed(1)}px,${z.toFixed(1)}px) rotateX(${-angle.toFixed(1)}deg);opacity:${op.toFixed(2)}">${escapeHtml(items[idx].label)}</div>`;
+        }
+        itemsContainerEl.innerHTML = html;
+        if (onSelect) onSelect(items[centerIdx], centerIdx);
+      }
+
+      function stepPhysics() {
+        if (!dragging) {
+          if (Math.abs(vel) > 0.004) {
+            pos += vel;
+            vel *= 0.92;
+            render();
+            animId = requestAnimationFrame(stepPhysics);
+            return;
+          }
+          const target = Math.round(pos);
+          if (Math.abs(target - pos) > 0.005) {
+            pos += (target - pos) * 0.26;
+            render();
+            animId = requestAnimationFrame(stepPhysics);
+            return;
+          }
+          pos = target;
+          render();
+        }
+        animId = null;
+      }
+
+      function kickPhysics() {
+        if (!animId) animId = requestAnimationFrame(stepPhysics);
+      }
+
+      viewportEl.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        vel = 0;
+        lastY = e.clientY;
+        viewportEl.setPointerCapture(e.pointerId);
+      });
+      viewportEl.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const dy = e.clientY - lastY;
+        lastY = e.clientY;
+        const delta = -dy / 38;
+        pos += delta;
+        vel = delta * 0.75;
+        render();
+      });
+      const endDrag = () => { if (dragging) { dragging = false; kickPhysics(); } };
+      viewportEl.addEventListener('pointerup', endDrag);
+      viewportEl.addEventListener('pointercancel', endDrag);
+      viewportEl.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        vel += (e.deltaY > 0 ? 0.36 : -0.36);
+        kickPhysics();
+      }, { passive: false });
+
+      return {
+        setItems(newItems, initialIndex = 0) {
+          items = newItems || [];
+          pos = initialIndex;
+          vel = 0;
+          render();
+        },
+        flickRandom() {
+          if (!items.length) return;
+          vel = 1.4 + Math.random() * 1.6;
+          kickPhysics();
+        },
+        getSelected() {
+          if (!items.length) return null;
+          const n = items.length;
+          return items[((Math.round(pos) % n) + n) % n];
+        }
+      };
+    }
+
+    // ===== 3. Culinary Quantity Fraction Scaler =====
+    const VULGAR_MAP = { '¼': 0.25, '½': 0.5, '¾': 0.75, '⅓': 1/3, '⅔': 2/3, '⅛': 0.125, '⅜': 0.375, '⅝': 0.625, '⅞': 0.875 };
+    const NICE_FRACS = [
+      [0, ''], [1/8, '1/8'], [1/4, '1/4'], [1/3, '1/3'], [3/8, '3/8'],
+      [1/2, '1/2'], [5/8, '5/8'], [2/3, '2/3'], [3/4, '3/4'], [7/8, '7/8'], [1, '1']
+    ];
+
+    function formatCulinaryNumber(val) {
+      if (val <= 0) return '0';
+      if (val >= 12) return String(Math.round(val * 10) / 10);
+      const whole = Math.floor(val + 1e-6);
+      const rem = val - whole;
+      let best = NICE_FRACS[0], bestErr = 9;
+      for (const cand of NICE_FRACS) {
+        const err = Math.abs(rem - cand[0]);
+        if (err < bestErr) { bestErr = err; best = cand; }
+      }
+      if (bestErr <= 0.055) {
+        if (best[1] === '1') return String(whole + 1);
+        if (!best[1]) return String(whole);
+        return whole > 0 ? `${whole} ${best[1]}` : best[1];
+      }
+      return String(Math.round(val * 100) / 100);
+    }
+
+    function scaleIngredientLine(line, mult) {
+      if (!line || Math.abs(mult - 1) < 0.001) return line;
+      let s = line;
+      for (const [glyph, num] of Object.entries(VULGAR_MAP)) {
+        s = s.replace(new RegExp(`(\\d+)\\s*${glyph}`, 'g'), (_, w) => String(Number(w) + num));
+        s = s.replace(new RegExp(glyph, 'g'), String(num));
+      }
+      return s.replace(/^(\s*(?:[-*•]\s*)?)(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)/, (m, pre, qtyStr) => {
+        let n = 0;
+        if (qtyStr.includes(' ')) {
+          const [w, fr] = qtyStr.trim().split(/\s+/);
+          const [a, b] = fr.split('/').map(Number);
+          n = Number(w) + (b ? a / b : 0);
+        } else if (qtyStr.includes('/')) {
+          const [a, b] = qtyStr.split('/').map(Number);
+          n = b ? a / b : Number(qtyStr);
+        } else {
+          n = Number(qtyStr);
+        }
+        return `${pre}${formatCulinaryNumber(n * mult)}`;
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // ===== 4. Mini Header Countdown Timer (Beebo's Dial crossover) =====
+    let miniTimer = { remSec: 0, running: false, label: 'Timer', handle: null };
+    const miniPill = document.getElementById('miniTimerPill');
+    const miniLabelEl = document.getElementById('miniTimerLabel');
+    const miniDigitsEl = document.getElementById('miniTimerDigits');
+
+    function renderMiniTimer() {
+      if (miniTimer.remSec <= 0 && !miniTimer.running) {
+        miniPill.classList.remove('visible', 'ringing');
+        return;
+      }
+      miniPill.classList.add('visible');
+      miniPill.classList.toggle('ringing', miniTimer.remSec === 0);
+      miniLabelEl.textContent = miniTimer.label;
+      const m = Math.floor(miniTimer.remSec / 60);
+      const s = miniTimer.remSec % 60;
+      miniDigitsEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function startMiniTimer(minutes, label) {
+      if (!minutes || minutes <= 0) return;
+      clearInterval(miniTimer.handle);
+      miniTimer = { remSec: Math.round(minutes * 60), running: true, label: label || 'Timer', handle: null };
+      renderMiniTimer();
+      miniTimer.handle = setInterval(() => {
+        if (!miniTimer.running) return;
+        if (miniTimer.remSec > 0) {
+          miniTimer.remSec -= 1;
+          renderMiniTimer();
+        } else {
+          miniTimer.running = false;
+          renderMiniTimer();
+          clearInterval(miniTimer.handle);
+        }
+      }, 1000);
+    }
+
+    miniPill.addEventListener('click', () => {
+      if (miniTimer.remSec === 0) { miniPill.classList.remove('visible', 'ringing'); return; }
+      miniTimer.running = !miniTimer.running;
+      miniLabelEl.textContent = miniTimer.running ? miniTimer.label : `${miniTimer.label} (Paused)`;
+    });
+    miniPill.addEventListener('dblclick', () => {
+      clearInterval(miniTimer.handle);
+      miniTimer = { remSec: 0, running: false, label: 'Timer', handle: null };
+      renderMiniTimer();
+    });
+
+    // ===== 5. Library State, Drums & API Wiring =====
+    const state = {
+      q: '',
+      book: '',
+      tag: '',
+      cluster: '',
+      fav: false,
+      recipes: [],
+      activeRecipe: null,
+      scaleMult: 1
+    };
+
+    const dinnerDrum = createDrumWheel(
+      document.getElementById('dinnerDrum'),
+      document.getElementById('dinnerDrumItems'),
+      null
+    );
+
+    const SCALE_STEPS = [
+      { label: '0.5× Half Batch', mult: 0.5 },
+      { label: '0.75× Three-Quarter', mult: 0.75 },
+      { label: '1× Cookbook Standard', mult: 1 },
+      { label: '1.5× Generous Table', mult: 1.5 },
+      { label: '2× Double Batch', mult: 2 },
+      { label: '3× Crowd Batch', mult: 3 },
+      { label: '4× Party Batch', mult: 4 }
+    ];
+    const scaleDrum = createDrumWheel(
+      document.getElementById('scaleDrum'),
+      document.getElementById('scaleDrumItems'),
+      (item) => {
+        state.scaleMult = item.mult;
+        document.getElementById('scaleReadout').textContent = `${item.mult}×`;
+        renderReaderIngredients();
+      }
+    );
+
+    async function loadBootstrap() {
+      const res = await fetch('/api/bootstrap');
+      const data = await res.json();
+
+      document.getElementById('libraryStatPill').textContent =
+        `${data.total_recipes} recipes · ${data.total_omni} Omni`;
+
+      const bookSel = document.getElementById('bookSelect');
+      const prevBook = bookSel.value;
+      bookSel.innerHTML = '<option value="">All Cookbooks</option>' +
+        data.books.map(b => `<option value="${escapeHtml(b.stem)}">${escapeHtml(b.title)} (${b.recipe_count})</option>`).join('');
+      bookSel.value = prevBook;
+
+      const slBadge = document.getElementById('slBadge');
+      if (data.second_look.open > 0) {
+        slBadge.hidden = false;
+        slBadge.textContent = String(data.second_look.open);
+      } else {
+        slBadge.hidden = true;
+      }
+
+      // Facets
+      const topTags = [
+        ...(data.facets.proteins || []).slice(0, 5),
+        ...(data.facets.dish_forms || []).slice(0, 7),
+        ...(data.facets.cook_styles || []).slice(0, 5),
+        ...(data.facets.dietary_flags || []).slice(0, 3)
+      ];
+      const seenT = new Set();
+      const strip = document.getElementById('facetStrip');
+      let fHtml = '<span class="facet-kicker">Tags</span>';
+      for (const [t, cnt] of topTags) {
+        if (seenT.has(t)) continue;
+        seenT.add(t);
+        const cls = state.tag === t ? 'tag-pill active' : 'tag-pill';
+        fHtml += `<button type="button" class="${cls}" data-tag="${escapeHtml(t)}">#${escapeHtml(t)} (${cnt})</button>`;
+      }
+      strip.innerHTML = fHtml;
+
+      const cStrip = document.getElementById('clusterStrip');
+      const multiClusters = (data.top_clusters || []).filter(c => c.count >= 1).slice(0, 10);
+      cStrip.innerHTML = '<span class="facet-kicker">Dish Families</span>' +
+        multiClusters.map(c => {
+          const cls = state.cluster === c.name ? 'tag-pill active' : 'tag-pill';
+          return `<button type="button" class="${cls}" data-cluster="${escapeHtml(c.name)}">${escapeHtml(c.name)}</button>`;
+        }).join('');
+
+      // Press runtime badges & models
+      const rBadges = document.getElementById('runtimeBadges');
+      rBadges.innerHTML = [
+        `<span class="brand-sub">${data.runtime.ollama_online ? 'Ollama Online (' + escapeHtml(data.runtime.recommended_model) + ')' : 'Ollama Offline (Heuristic Ready)'}</span>`,
+        `<span class="brand-sub">${data.runtime.pymupdf_installed ? 'PyMuPDF Ink Gate Ready' : 'Stdlib Mode (.md/.txt)'}</span>`
+      ].join('');
+
+      const mSel = document.getElementById('ingestModelSelect');
+      if ((data.runtime.ollama_models || []).length && mSel.options.length <= 1) {
+        for (const m of data.runtime.ollama_models) {
+          const opt = document.createElement('option');
+          opt.value = m;
+          opt.textContent = m;
+          mSel.appendChild(opt);
+        }
+      }
+      updateIngestUi(data.ingest);
+    }
+
+    async function loadRecipes() {
+      const qs = new URLSearchParams();
+      if (state.q) qs.set('q', state.q);
+      if (state.book) qs.set('book', state.book);
+      if (state.tag) qs.set('tag', state.tag);
+      if (state.cluster) qs.set('cluster', state.cluster);
+      if (state.fav) qs.set('fav', '1');
+
+      const res = await fetch('/api/recipes?' + qs.toString());
+      const data = await res.json();
+      state.recipes = data.recipes || [];
+
+      dinnerDrum.setItems(state.recipes.map(r => ({ label: r.title, key: r.card_key })), 0);
+
+      const grid = document.getElementById('recipeGrid');
+      if (!state.recipes.length) {
+        grid.innerHTML = '<div class="panel" style="grid-column:1/-1;text-align:center;color:var(--text-muted)">No recipes matched those filters.</div>';
+        return;
+      }
+      grid.innerHTML = state.recipes.map(r => {
+        const times = [];
+        if (r.total_time_min) times.push(`${r.total_time_min}m`);
+        else if (r.cook_time_min) times.push(`${r.cook_time_min}m cook`);
+        if (r.yield_text) times.push(escapeHtml(r.yield_text));
+        return `
+          <article class="recipe-card" data-key="${escapeHtml(r.card_key)}">
+            <div>
+              <div class="card-top">
+                <h3 class="card-title">${escapeHtml(r.title)}</h3>
+                <button type="button" class="fav-star ${r.is_favorite ? 'on' : ''}" data-fav="${escapeHtml(r.card_key)}" title="Favorite">★</button>
+              </div>
+              <div class="card-book">${escapeHtml(r.book_title)} · p.${r.page}</div>
+            </div>
+            ${r.headnote ? `<div class="card-headnote">${escapeHtml(r.headnote)}</div>` : ''}
+            <div class="card-meta-row">
+              <span>${times.join(' · ') || escapeHtml((r.tags || []).slice(0, 3).map(t => '#' + t).join(' '))}</span>
+              ${r.has_omni ? '<span class="omni-pill">14-Key Omni</span>' : ''}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    function renderReaderIngredients() {
+      const rec = state.activeRecipe;
+      if (!rec) return;
+      const sc = rec.share_card || {};
+      const wrap = document.getElementById('readerIngredients');
+      wrap.innerHTML = (sc.ingredient_groups || []).map(g => `
+        ${g.heading ? `<div style="font-size:0.78rem;font-weight:750;color:var(--accent-hover);margin-top:8px">${escapeHtml(g.heading)}</div>` : ''}
+        <ul class="ing-list">
+          ${(g.items || []).map(it => `<li>${escapeHtml(scaleIngredientLine(it, state.scaleMult))}</li>`).join('')}
+        </ul>
+      `).join('');
+    }
+
+    async function openRecipe(cardKey) {
+      const res = await fetch('/api/recipe?key=' + encodeURIComponent(cardKey));
+      if (!res.ok) return;
+      const rec = await res.json();
+      state.activeRecipe = rec;
+      state.scaleMult = 1;
+
+      const sc = rec.share_card || {};
+      document.getElementById('readerBookKicker').textContent = `${rec.book_title} · p.${rec.page} · ${sc.drafted_by === 'omni_fast_cpu' ? '<1ms 14-Key Omni' : 'CPU Markdown Card'}`;
+      document.getElementById('readerTitle').textContent = rec.title;
+      document.getElementById('readerHeadnote').textContent = sc.headnote || '';
+      document.getElementById('readerRawMarkdown').textContent = rec.markdown || '';
+
+      const tRow = document.getElementById('readerTimersRow');
+      const badges = [];
+      if (sc.yield_text) badges.push(`<span class="brand-sub">${escapeHtml(sc.yield_text)}</span>`);
+      if (sc.prep_time_min) badges.push(`<button type="button" class="time-badge-btn" data-timer-min="${sc.prep_time_min}" data-timer-lbl="Prep">⏱ Prep ${sc.prep_time_min}m</button>`);
+      if (sc.cook_time_min) badges.push(`<button type="button" class="time-badge-btn" data-timer-min="${sc.cook_time_min}" data-timer-lbl="Cook">⏱ Cook ${sc.cook_time_min}m</button>`);
+      if (sc.passive_time_min) badges.push(`<button type="button" class="time-badge-btn" data-timer-min="${sc.passive_time_min}" data-timer-lbl="Rest/Rise">⏱ Passive ${sc.passive_time_min}m</button>`);
+      tRow.innerHTML = badges.join('');
+
+      scaleDrum.setItems(SCALE_STEPS, 2);
+      renderReaderIngredients();
+
+      const eqWrap = document.getElementById('readerEquipmentWrap');
+      const eqs = sc.equipment || [];
+      eqWrap.hidden = !eqs.length;
+      document.getElementById('readerEquipment').innerHTML = eqs.map(e => `<span class="brand-sub">${escapeHtml(e)}</span>`).join('');
+
+      document.getElementById('readerSteps').innerHTML = (sc.steps || []).map(s => `<li>${escapeHtml(s)}</li>`).join('');
+
+      const vWrap = document.getElementById('readerVariantsWrap');
+      const vars = rec.variants || [];
+      vWrap.hidden = !vars.length;
+      document.getElementById('readerVariants').innerHTML = vars.map(v =>
+        `<button type="button" class="btn-chip" data-open-var="${escapeHtml(v.card_key)}">${escapeHtml(v.title)} · ${escapeHtml(v.book_title)}</button>`
+      ).join('');
+
+      document.getElementById('readerShareView').hidden = false;
+      document.getElementById('readerMarkdownView').hidden = true;
+      document.getElementById('tabShareCardBtn').classList.add('active');
+      document.getElementById('tabMarkdownBtn').classList.remove('active');
+      document.getElementById('readerModal').classList.add('open');
+    }
+
+    // ===== 6. Second Look Queue =====
+    async function loadSecondLook() {
+      const res = await fetch('/api/second-look');
+      const data = await res.json();
+      const list = document.getElementById('secondLookList');
+      const items = data.items || [];
+      if (!items.length) {
+        list.innerHTML = '<div class="panel" style="text-align:center;color:var(--success)">All clear — 0 open Second Look flags across your library.</div>';
+        return;
+      }
+      list.innerHTML = items.map(it => `
+        <div class="sl-card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+            <div>
+              <div class="facet-kicker">${escapeHtml(it.book_stem)} · Verdict: ${escapeHtml(it.judge_verdict || 'unjudged')}</div>
+              <strong style="font-family:var(--font-dial);font-size:1.1rem">${escapeHtml(it.title)}</strong>
+            </div>
+            <div style="display:flex;gap:7px;flex-wrap:wrap">
+              ${it.synthesized_repair ? `<button type="button" class="btn-chip btn-primary" data-sl-act="apply_repair" data-sl-key="${escapeHtml(it.card_key)}">1-Click Apply Verified Fix</button>` : ''}
+              <button type="button" class="btn-chip" data-sl-act="judge_llm" data-sl-key="${escapeHtml(it.card_key)}">Judge with Ollama</button>
+              <button type="button" class="btn-chip" data-sl-open="${escapeHtml(it.card_key)}">Inspect Card</button>
+              <button type="button" class="btn-chip" data-sl-act="dismiss" data-sl-key="${escapeHtml(it.card_key)}">Dismiss</button>
+            </div>
+          </div>
+          <div class="sl-columns">
+            <div class="panel" style="margin:0;background:#141922">
+              <div class="facet-kicker">Checks &amp; Judge Notes</div>
+              <ul style="margin:6px 0 0;padding-left:18px;font-size:0.83rem;color:#ddd5c7">
+                ${(it.checks || []).map(c => `<li><code>${escapeHtml(c.code)}</code>: ${escapeHtml(c.note)}</li>`).join('')}
+              </ul>
+              ${it.judge_reason ? `<p style="margin:8px 0 0;font-size:0.8rem;color:var(--accent-hover)">Judge: ${escapeHtml(it.judge_reason)}</p>` : ''}
+            </div>
+            <div class="panel" style="margin:0;background:#141922">
+              <div class="facet-kicker">Source Page OCR Context</div>
+              <pre style="margin:6px 0 0;font-family:var(--font-mono);font-size:0.76rem;white-space:pre-wrap;color:var(--text-muted);max-height:130px;overflow:auto">${escapeHtml(it.ocr_excerpt || '(No raw OCR sidecar on disk)')}</pre>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // ===== 7. Press Upload & Live Pass Polling =====
+    let ingestPollHandle = null;
+    function updateIngestUi(st) {
+      if (!st) return;
+      document.getElementById('ingestStatusText').textContent = `${st.phase}: ${st.detail}`;
+      document.querySelectorAll('#passTrack .pass-step').forEach(el => {
+        const s = Number(el.dataset.step);
+        el.classList.toggle('done', !st.running && st.step >= s && !st.error || (st.running && s < st.step));
+        el.classList.toggle('current', st.running && s === st.step);
+      });
+      if (st.running && !ingestPollHandle) {
+        ingestPollHandle = setInterval(async () => {
+          const r = await fetch('/api/ingest/status');
+          const cur = await r.json();
+          updateIngestUi(cur);
+          if (!cur.running) {
+            clearInterval(ingestPollHandle);
+            ingestPollHandle = null;
+            await loadBootstrap();
+            await loadRecipes();
+          }
+        }, 1400);
+      }
+    }
+
+    async function uploadCookbookFile(file) {
+      if (!file) return;
+      const headers = {
+        'X-Filename': file.name,
+        'X-Book-Title': document.getElementById('ingestTitleInput').value.trim(),
+        'X-Model': document.getElementById('ingestModelSelect').value,
+        'X-Offline': document.getElementById('ingestOfflineCheck').checked ? '1' : '0'
+      };
+      document.getElementById('ingestStatusText').textContent = `Uploading ${file.name}...`;
+      const res = await fetch('/api/upload-book', { method: 'POST', headers, body: file });
+      const data = await res.json();
+      if (!res.ok) {
+        document.getElementById('ingestStatusText').textContent = `Error: ${data.error || 'Upload failed'}`;
+        return;
+      }
+      updateIngestUi(data.status);
+    }
+
+    // ===== 8. Event Listeners =====
+    document.querySelectorAll('.topbar-nav [data-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.view;
+        document.querySelectorAll('.topbar-nav [data-view]').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.view-section').forEach(sec => sec.classList.toggle('active', sec.id === `view-${target}`));
+        if (target === 'secondlook') loadSecondLook();
+      });
+    });
+
+    document.getElementById('toggleReelBtn').addEventListener('click', () => {
+      const p = document.getElementById('reelPanel');
+      p.hidden = !p.hidden;
+    });
+    document.getElementById('spinActionBtn').addEventListener('click', () => dinnerDrum.flickRandom());
+    document.getElementById('openReelSelectionBtn').addEventListener('click', () => {
+      const sel = dinnerDrum.getSelected();
+      if (sel && sel.key) openRecipe(sel.key);
+    });
+
+    let searchTimer = null;
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { state.q = e.target.value.trim(); loadRecipes(); }, 160);
+    });
+    document.getElementById('bookSelect').addEventListener('change', (e) => { state.book = e.target.value; loadRecipes(); });
+    document.getElementById('favFilterBtn').addEventListener('click', (e) => {
+      state.fav = !state.fav;
+      e.currentTarget.classList.toggle('active', state.fav);
+      loadRecipes();
+    });
+    document.getElementById('clearFiltersBtn').addEventListener('click', () => {
+      state.q = ''; state.book = ''; state.tag = ''; state.cluster = ''; state.fav = false;
+      document.getElementById('searchInput').value = '';
+      document.getElementById('bookSelect').value = '';
+      document.getElementById('favFilterBtn').classList.remove('active');
+      loadBootstrap().then(loadRecipes);
+    });
+
+    document.getElementById('facetStrip').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-tag]');
+      if (!btn) return;
+      state.tag = state.tag === btn.dataset.tag ? '' : btn.dataset.tag;
+      loadBootstrap().then(loadRecipes);
+    });
+    document.getElementById('clusterStrip').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cluster]');
+      if (!btn) return;
+      state.cluster = state.cluster === btn.dataset.cluster ? '' : btn.dataset.cluster;
+      loadBootstrap().then(loadRecipes);
+    });
+
+    document.getElementById('recipeGrid').addEventListener('click', async (e) => {
+      const favBtn = e.target.closest('[data-fav]');
+      if (favBtn) {
+        e.stopPropagation();
+        await fetch('/api/favorite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ card_key: favBtn.dataset.fav })
+        });
+        await loadBootstrap();
+        await loadRecipes();
+        return;
+      }
+      const card = e.target.closest('[data-key]');
+      if (card) openRecipe(card.dataset.key);
+    });
+
+    document.getElementById('readerTimersRow').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-timer-min]');
+      if (btn) startMiniTimer(Number(btn.dataset.timerMin), btn.dataset.timerLbl);
+    });
+    document.getElementById('readerVariants').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-open-var]');
+      if (btn) openRecipe(btn.dataset.openVar);
+    });
+    document.getElementById('tabShareCardBtn').addEventListener('click', () => {
+      document.getElementById('readerShareView').hidden = false;
+      document.getElementById('readerMarkdownView').hidden = true;
+      document.getElementById('tabShareCardBtn').classList.add('active');
+      document.getElementById('tabMarkdownBtn').classList.remove('active');
+    });
+    document.getElementById('tabMarkdownBtn').addEventListener('click', () => {
+      document.getElementById('readerShareView').hidden = true;
+      document.getElementById('readerMarkdownView').hidden = false;
+      document.getElementById('tabMarkdownBtn').classList.add('active');
+      document.getElementById('tabShareCardBtn').classList.remove('active');
+    });
+    document.getElementById('copyMdBtn').addEventListener('click', async (e) => {
+      if (!state.activeRecipe) return;
+      await navigator.clipboard.writeText(state.activeRecipe.markdown || '');
+      const b = e.currentTarget; const prev = b.textContent; b.textContent = 'Copied!';
+      setTimeout(() => { b.textContent = prev; }, 1200);
+    });
+    document.getElementById('closeReaderBtn').addEventListener('click', () => document.getElementById('readerModal').classList.remove('open'));
+    document.getElementById('readerModal').addEventListener('click', (e) => {
+      if (e.target.id === 'readerModal') e.currentTarget.classList.remove('open');
+    });
+
+    // Drop zone
+    const dropZone = document.getElementById('dropZone');
+    const fileIn = document.getElementById('bookFileInput');
+    dropZone.addEventListener('click', () => fileIn.click());
+    fileIn.addEventListener('change', () => { if (fileIn.files[0]) uploadCookbookFile(fileIn.files[0]); });
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault(); dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files[0]) uploadCookbookFile(e.dataTransfer.files[0]);
+    });
+
+    // Second Look actions
+    document.getElementById('secondLookList').addEventListener('click', async (e) => {
+      const openBtn = e.target.closest('[data-sl-open]');
+      if (openBtn) { openRecipe(openBtn.dataset.slOpen); return; }
+      const actBtn = e.target.closest('[data-sl-act]');
+      if (!actBtn) return;
+      actBtn.disabled = true;
+      await fetch('/api/second-look/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: actBtn.dataset.slAct, card_key: actBtn.dataset.slKey })
+      });
+      await loadBootstrap();
+      await loadSecondLook();
+      await loadRecipes();
+    });
+
+    // Settings
+    document.getElementById('settingsBtn').addEventListener('click', () => document.getElementById('settingsModal').classList.add('open'));
+    document.getElementById('closeSettingsBtn').addEventListener('click', () => document.getElementById('settingsModal').classList.remove('open'));
+    document.getElementById('settingsModal').addEventListener('click', (e) => {
+      if (e.target.id === 'settingsModal') e.currentTarget.classList.remove('open');
+    });
+    document.getElementById('schemeRow').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-scheme]');
+      if (!b) return;
+      settings.scheme = b.dataset.scheme;
+      applySettings();
+    });
+    document.getElementById('toggleAmbientBtn').addEventListener('click', () => { settings.ambient = !settings.ambient; applySettings(); });
+    document.getElementById('toggleHpBtn').addEventListener('click', () => { settings.hp = !settings.hp; applySettings(); });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        document.getElementById('readerModal').classList.remove('open');
+        document.getElementById('settingsModal').classList.remove('open');
+      }
+    });
+
+    loadBootstrap().then(loadRecipes);
+  </script>
+</body>
+</html>

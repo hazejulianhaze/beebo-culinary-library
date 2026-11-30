@@ -1,0 +1,6 @@
+# Core library server, FTS5 search, dish clustering, 14-key Omni Share Cards,
+# and Ollama client use 100% Python 3.10+ standard library (zero required deps).
+#
+# Install PyMuPDF to enable PDF text/render extraction, visual-ink blank-page
+# checks, and safe EPUB-to-PDF conversion in `ingest_book.py` and the Press UI:
+pymupdf>=1.24.0

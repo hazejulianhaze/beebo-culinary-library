@@ -1,0 +1,194 @@
+{
+  "book": "boston-cooking-school-1896",
+  "model": "chef-gemma-v3.2",
+  "cards": {
+    "012-parker-house-rolls.md": {
+      "omni": {
+        "title": "Parker House Rolls",
+        "headnote": "Soft, buttery yeast dinner rolls folded with a pocket crease so they pull apart cleanly at the table.",
+        "yield_text": "Makes 24 rolls",
+        "servings": 8,
+        "prep_time_min": 30,
+        "cook_time_min": 15,
+        "passive_time_min": 150,
+        "total_time_min": 195,
+        "equipment": ["mixing bowl", "biscuit cutter", "baking pan"],
+        "dietary_flags": ["vegetarian"],
+        "proteins": ["dairy"],
+        "dish_forms": ["bread"],
+        "cook_styles": ["bake"],
+        "ingredient_groups": [
+          {
+            "heading": "Dough",
+            "items": [
+              "2 cups scalded milk",
+              "3 tablespoons butter",
+              "2 tablespoons sugar",
+              "1 teaspoon salt",
+              "1 yeast cake dissolved in 1/4 cup lukewarm water",
+              "5 1/2 cups bread flour"
+            ]
+          }
+        ],
+        "steps": [
+          "Add butter, sugar, and salt to the scalded milk; let cool until lukewarm.",
+          "Stir in the dissolved yeast and 3 cups of flour; beat thoroughly, cover, and let rise until light.",
+          "Cut in enough remaining flour to knead; knead until smooth and elastic, then let rise again to double its bulk.",
+          "Roll out to 1/3 inch thickness, lift dough from board to relax, and cut rounds with a biscuit cutter.",
+          "Crease across the middle of each round with the dull back of a knife, brush lightly with melted butter, fold over, and press edges together.",
+          "Arrange 1 inch apart in a buttered pan, let rise until light, and bake in a hot oven (400 F) for 12 to 15 minutes."
+        ]
+      }
+    },
+    "021-new-england-clam-chowder.md": {
+      "omni": {
+        "title": "New England Clam Chowder",
+        "headnote": "A classic coastal chowder layered with crisp salt pork, sliced potatoes, tender clams, and scalded milk.",
+        "yield_text": "Serves 6",
+        "servings": 6,
+        "prep_time_min": 25,
+        "cook_time_min": 20,
+        "passive_time_min": 0,
+        "total_time_min": 45,
+        "equipment": ["heavy kettle", "strainer"],
+        "dietary_flags": [],
+        "proteins": ["seafood", "pork", "dairy"],
+        "dish_forms": ["soup"],
+        "cook_styles": ["simmer"],
+        "ingredient_groups": [
+          {
+            "heading": "",
+            "items": [
+              "1/4 lb fat salt pork, diced",
+              "1 small onion, thinly sliced",
+              "4 cups potatoes, cut in 3/4 inch cubes",
+              "1 quart shucked clams with liquor",
+              "4 cups scalded milk",
+              "2 tablespoons butter",
+              "1 teaspoon salt",
+              "1/8 teaspoon black pepper",
+              "8 common crackers, split"
+            ]
+          }
+        ],
+        "steps": [
+          "Clean and pick over clams, straining and reserving the clam liquor; chop the hard parts finely and keep soft bellies whole.",
+          "Parboil diced potatoes 5 minutes in boiling water and drain.",
+          "Try out the diced salt pork in a heavy kettle; add sliced onion and cook gently until fragrant without browning.",
+          "Layer potatoes and chopped hard clam parts in the kettle, sprinkle with salt and pepper, add 2 cups boiling water, and simmer 10 minutes.",
+          "Add soft clam bellies, scalded milk, and butter; boil 3 minutes, pour strained heated clam liquor in just before serving, and float split crackers on top."
+        ]
+      }
+    },
+    "034-boston-baked-beans.md": {
+      "omni": {
+        "title": "Boston Baked Beans",
+        "headnote": "Slow-baked navy beans sweetened with dark molasses and seasoned with dry mustard in an earthenware bean pot.",
+        "yield_text": "Serves 8",
+        "servings": 8,
+        "prep_time_min": 20,
+        "cook_time_min": 420,
+        "passive_time_min": 480,
+        "total_time_min": 920,
+        "equipment": ["earthenware bean pot"],
+        "dietary_flags": ["dairy-free", "gluten-free"],
+        "proteins": ["legume", "pork"],
+        "dish_forms": ["stew"],
+        "cook_styles": ["bake", "braise"],
+        "ingredient_groups": [
+          {
+            "heading": "",
+            "items": [
+              "4 cups pea or navy beans",
+              "1/4 lb fat salt pork",
+              "1 tablespoon salt",
+              "2 tablespoons molasses",
+              "3 tablespoons brown sugar",
+              "1/2 teaspoon dry mustard"
+            ]
+          }
+        ],
+        "steps": [
+          "Cover beans with cold water and soak overnight; drain, cover with fresh water, and heat slowly just below boiling until skins burst when blown upon, then drain.",
+          "Scald the rind of the salt pork and score it in 1/2 inch strips.",
+          "Put beans into an earthen bean pot, bury the scored pork so only the rind shows, and mix salt, molasses, brown sugar, and mustard with 1 cup boiling water.",
+          "Pour seasoning mixture over beans and add enough more boiling water to cover completely.",
+          "Cover the bean pot and bake 6 to 8 hours in a slow oven (250 F), uncovering during the final hour so the rind browns and crisps."
+        ]
+      }
+    },
+    "043-roast-chicken-with-pan-gravy.md": {
+      "omni": {
+        "title": "Roast Chicken with Pan Gravy",
+        "headnote": "Crisp-skinned oven-roasted chicken basted with butter and finished with a browned pan-dripping gravy.",
+        "yield_text": "Serves 4 to 6",
+        "servings": 5,
+        "prep_time_min": 15,
+        "cook_time_min": 80,
+        "passive_time_min": 10,
+        "total_time_min": 105,
+        "equipment": ["roasting pan", "wire rack", "whisk"],
+        "dietary_flags": [],
+        "proteins": ["poultry", "dairy"],
+        "dish_forms": ["main-plate"],
+        "cook_styles": ["roast"],
+        "ingredient_groups": [
+          {
+            "heading": "",
+            "items": [
+              "1 roasting chicken (about 4 lbs), dressed and cleaned",
+              "3 tablespoons butter, softened",
+              "1 1/2 teaspoons salt",
+              "1/4 teaspoon black pepper",
+              "4 tablespoons flour",
+              "2 cups chicken stock or boiling water"
+            ]
+          }
+        ],
+        "steps": [
+          "Rub chicken inside and out with salt, brush breast and legs generously with softened butter, and truss neatly.",
+          "Place breast-side down on a rack in a roasting pan and roast in a hot oven (425 F) for 15 minutes, then turn breast-side up and reduce heat to 350 F.",
+          "Baste every 15 minutes with pan drippings until the leg joint moves easily and juices run clear, about 1 hour 15 minutes total.",
+          "Transfer chicken to a warm platter, pour off excess fat leaving 4 tablespoons in the pan, stir in flour until smooth and lightly browned, and whisk in stock gradually.",
+          "Simmer gravy 5 minutes until glossy and season with salt and pepper before serving."
+        ]
+      }
+    },
+    "052-old-fashioned-apple-pie.md": {
+      "omni": {
+        "title": "Old-Fashioned Apple Pie",
+        "headnote": "Spiced sour apples baked under a flaky double crust until bubbling and golden.",
+        "yield_text": "Makes 1 nine-inch pie",
+        "servings": 6,
+        "prep_time_min": 25,
+        "cook_time_min": 45,
+        "passive_time_min": 20,
+        "total_time_min": 90,
+        "equipment": ["pie plate", "paring knife"],
+        "dietary_flags": ["vegetarian"],
+        "proteins": ["dairy"],
+        "dish_forms": ["tart", "pastry"],
+        "cook_styles": ["bake"],
+        "ingredient_groups": [
+          {
+            "heading": "",
+            "items": [
+              "4 or 5 sour apples, pared, cored, and thinly sliced",
+              "3/4 cup granulated sugar",
+              "1/4 teaspoon grated nutmeg",
+              "1/8 teaspoon salt",
+              "1 tablespoon butter",
+              "2 rounds flaky pie paste"
+            ]
+          }
+        ],
+        "steps": [
+          "Line a tin or enamel pie plate with pie paste and heap high with thinly sliced sour apples.",
+          "Mix sugar, nutmeg, and salt and sprinkle evenly over the fruit; dot with bits of butter.",
+          "Moisten rim of bottom crust with cold water, lay top crust loosely over the apples, trim 1/2 inch beyond the rim, fold under, and flute firmly.",
+          "Cut 4 small steam vents in the top crust and bake 40 to 45 minutes in a moderate oven (375 F) until apples are tender and crust is golden brown."
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,100 @@
+"""Safe EPUB/PDF conversion and visual-ink pixel verification (`Check Zero-B`).
+
+Works fail-soft when `pymupdf` is not installed (allowing the library server,
+search, reader, and Markdown/text ingestion to run on pure Python stdlib).
+"""
+from __future__ import annotations
+
+import re
+import tempfile
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from .guardrails import clean_ocr_text
+
+try:
+    import pymupdf
+    pymupdf.TOOLS.mupdf_display_errors(False)
+except ImportError:
+    pymupdf = None
+
+
+SAFE_OVERRIDE_CSS = """
+html, body { background-color: #ffffff !important; color: #141414 !important; opacity: 1 !important; visibility: visible !important; }
+p, div, span, li, td, th, h1, h2, h3, h4, h5, h6 { opacity: 1 !important; visibility: visible !important; }
+"""
+
+
+def has_pymupdf() -> bool:
+    return pymupdf is not None
+
+
+def page_ink_ratio(page: Any, dpi: int = 42, body_only: bool = True) -> float:
+    """Return fraction of dark (<242) pixels in rendered page body (7% top/bottom trimmed)."""
+    pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
+    samples = pix.samples
+    if not samples or pix.height < 8 or pix.width < 8:
+        return 0.0
+    band = int(pix.height * 0.07) if body_only and pix.height >= 20 else 0
+    w, stride = pix.width, pix.stride
+    dark = total = 0
+    for r in range(band, pix.height - band):
+        row = samples[r * stride : r * stride + w]
+        total += len(row)
+        dark += sum(1 for b in row if b < 242)
+    return (dark / total) if total else 0.0
+
+
+def convert_epub_to_safe_pdf(epub_path: Path, out_pdf: Path) -> Path:
+    """Convert an EPUB to a clean PDF, stripping font-obfuscation locks and white-on-white CSS."""
+    if pymupdf is None:
+        raise RuntimeError("PyMuPDF (`pip install pymupdf`) is required for EPUB/PDF ingestion.")
+    with tempfile.TemporaryDirectory(prefix="beebo_epub_") as tmp:
+        tmp_dir = Path(tmp)
+        clean_epub = tmp_dir / "sanitized.epub"
+        with zipfile.ZipFile(epub_path, "r") as zin, zipfile.ZipFile(clean_epub, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                if item.filename == "META-INF/encryption.xml":
+                    continue
+                data = zin.read(item.filename)
+                if item.filename.lower().endswith(".css"):
+                    css_txt = data.decode("utf-8", errors="replace") + "\n" + SAFE_OVERRIDE_CSS
+                    data = css_txt.encode("utf-8")
+                zout.writestr(item, data)
+        doc = pymupdf.open(str(clean_epub))
+        pdf_bytes = doc.convert_to_pdf()
+        doc.close()
+        out_pdf.parent.mkdir(parents=True, exist_ok=True)
+        out_pdf.write_bytes(pdf_bytes)
+    return out_pdf
+
+
+def extract_pdf_pages_and_audit_ink(pdf_path: Path) -> dict[str, Any]:
+    """Extract cleaned per-page text and run Check Zero-B visual-ink verification."""
+    if pymupdf is None:
+        raise RuntimeError("PyMuPDF (`pip install pymupdf`) is required for PDF extraction.")
+    doc = pymupdf.open(str(pdf_path))
+    pages: list[dict[str, Any]] = []
+    blank_text_pages: list[int] = []
+    try:
+        for i in range(len(doc)):
+            page = doc[i]
+            pg_num = i + 1
+            txt = clean_ocr_text(page.get_text("text") or "")
+            ink = page_ink_ratio(page, dpi=42, body_only=True)
+            if len(txt) >= 25 and ink < 0.0015:
+                blank_text_pages.append(pg_num)
+            pages.append({
+                "page": pg_num,
+                "text": txt,
+                "ink_ratio": round(ink, 5),
+                "needs_vision_ocr": len(re.sub(r"\s+", "", txt)) < 20 and ink >= 0.004,
+            })
+    finally:
+        doc.close()
+    return {
+        "page_count": len(pages),
+        "blank_text_pages": blank_text_pages,
+        "pages": pages,
+    }

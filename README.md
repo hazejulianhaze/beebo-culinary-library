@@ -1,0 +1,77 @@
+# Beebo: Culinary Library
+
+A local, offline cookbook press and tactile recipe library inspired by mechanical tape-deck hardware (companion to [Beebo's Dial](https://github.com/hazejulianhaze/beebos-dial-kitchen-timer)).
+
+Drop DRM-free `.pdf`, `.epub`, or `.md`/`.txt` cookbooks onto the 5-pass Press to turn them into clean Markdown recipe cards, 14-key structured JSON sidecars, cross-book dish clusters, and `< 1 ms` Share Cards — with deterministic guards that refuse to let an LLM alter a single measurement.
+
+> **Scope note:** Opinionated, Linux-first local tool — bring your own working [Ollama](https://ollama.com) setup; shared as-is.
+
+---
+
+## Features
+
+- **5-Pass Local Ingest ("AI Proposes, Deterministic Code Verifies")**
+  1. **Pre-Flight & Ink Gate**: Converts EPUBs safely (stripping white-on-white CSS and font locks) and pixel-checks rendered pages so blank renders never slip through silently.
+  2. **OCR & Text Cleanup**: Repairs ligature drops (`fi`/`fl`) and split scan fractions (`1 / 2` -> `1/2`).
+  3. **Windowed Segmentation & 3-Checklist Tagging**: Maps multi-page recipe boundaries and tags dishes across **protein**, **dish form**, **cook style**, and **dietary flags**, backed by deterministic culinary guardrails (tea isn't soup; pizza sauce isn't bread; vegan recipes never keep meat tags).
+  4. **14-Key Omni Compilation + Quantity Guard**: Compiles structured ingredient groups, steps, times, yield, headnote, and equipment, rejecting any output where a number drifts from the source text.
+  5. **Second Look Queue & `0 MB` Idle VRAM**: Flags dropped boundary lines with 1-click source-verified repairs, indexes SQLite FTS5 + canonical Dish Families, and immediately unloads Ollama back to `0 MB` VRAM.
+- **Tactile Hardware UI (Zero npm / Zero Build Step)**
+  - **3D Mechanical Batch-Scale Drum (`0.5×` to `4×`)**: Flick or scroll the cylindrical wheel inside any recipe to scale quantities into clean culinary fractions (`1/4`, `1/3`, `1/2`, `3/4`, `1 1/2`).
+  - **3D Dinner Spin Reel**: Spin through matching dishes on your shelf when deciding what to cook.
+  - **Built-in Step Timer Pill**: Click any Prep / Cook / Passive time badge to start a live countdown right in the top bar.
+  - **6 Dial Color Schemes + WebGL Aurora Smoke + Reduced-Motion (`hp-mode`)**.
+
+---
+
+## Quick Start
+
+The library server runs on **100% Python 3.10+ standard library** and boots immediately with a public-domain starter cookbook (*The Boston Cooking-School Cook Book*, 1896):
+
+```bash
+python3 server.py
+```
+
+Open `http://127.0.0.1:8770` in your browser.
+
+To enable `.pdf` and `.epub` extraction + visual-ink pixel checks for the Press:
+
+```bash
+pip install -r requirements-optional.txt
+```
+
+---
+
+## Installing `Chef Gemma V3.2` (or 8 GB Fallback)
+
+GitHub caps individual Git files at 100 MB, so the `14 GB` `Chef Gemma V3.2` GGUF weights live on Hugging Face (pulled natively by Ollama in one command):
+
+```bash
+# 16 GB VRAM tier — pulls Chef Gemma V3.2 (~14 GB GGUF, Gemma 4 26B-A4B MoE fine-tune)
+./scripts/install_chef_gemma.sh
+
+# 8 GB VRAM tier — pulls stock gemma4:12b fallback (uses full JSON prompts automatically)
+./scripts/install_chef_gemma.sh --lite
+```
+
+You can also ingest cookbooks from the terminal:
+
+```bash
+python3 ingest_book.py /path/to/cookbook.pdf --title "My Family Binder"
+# Or run purely offline without Ollama (0 MB VRAM heuristic mode):
+python3 ingest_book.py /path/to/notes.md --offline
+```
+
+---
+
+## Running Tests
+
+```bash
+pytest -q
+```
+
+---
+
+## License
+
+Code released under the [MIT License](LICENSE). `Chef Gemma V3.2` weights inherit the Apache 2.0 license of Google's Gemma 4 base model. Starter recipes in `sample_vault/` are adapted from Fannie Merritt Farmer's *The Boston Cooking-School Cook Book* (1896, public domain).

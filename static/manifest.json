@@ -1,0 +1,17 @@
+{
+  "name": "Beebo: Culinary Library",
+  "short_name": "Culinary Library",
+  "description": "Local cookbook ingest engine and tactile mechanical recipe library.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#141820",
+  "theme_color": "#141820",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
