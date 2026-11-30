@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Maintainer helper: exports local 'chef-gemma:latest' GGUF blob from Ollama
-# and uploads it to a public Hugging Face GGUF repository (free hosting for 14 GB weights,
-# directly pullable via `ollama pull hf.co/<user>/chef-gemma-v3.2-GGUF`).
+# Streams local 'chef-gemma:latest' GGUF blob directly from Ollama's blob store
+# to Hugging Face Hub (zero /tmp disk copy, uses hf_xet fast upload when installed).
 #
 # Usage:
-#   HF_REPO_ID="hazejulianhaze/chef-gemma-v3.2-GGUF" ./scripts/publish_chef_gemma_hf.sh
+#   ./scripts/publish_chef_gemma_hf.sh
+#   (Optional: HF_REPO_ID="username/chef-gemma-v3.2-GGUF" PRIVATE=1 ./scripts/publish_chef_gemma_hf.sh)
 set -euo pipefail
 
-HF_REPO_ID="${HF_REPO_ID:-hazejulianhaze/chef-gemma-v3.2-GGUF}"
 SOURCE_MODEL="${SOURCE_MODEL:-chef-gemma:latest}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 BLOB_PATH="$(ollama show "${SOURCE_MODEL}" --modelfile | awk '/^FROM / {print $2; exit}')"
 if [[ -z "${BLOB_PATH}" || ! -f "${BLOB_PATH}" ]]; then
@@ -16,23 +16,41 @@ if [[ -z "${BLOB_PATH}" || ! -f "${BLOB_PATH}" ]]; then
   exit 1
 fi
 
-echo "Located GGUF blob: ${BLOB_PATH}"
-if ! command -v hf >/dev/null 2>&1 && ! command -v huggingface-cli >/dev/null 2>&1; then
-  echo "Install Hugging Face CLI first: pip install -U 'huggingface_hub[cli]' && hf auth login" >&2
-  exit 1
-fi
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+MODELFILE_PATH="${SCRIPT_DIR}/../models/Modelfile.chef-gemma"
 
-CLI_BIN="$(command -v hf || command -v huggingface-cli)"
-TMP_STAGE="$(mktemp -d)"
-trap 'rm -rf "${TMP_STAGE}"' EXIT
+BLOB_PATH="${BLOB_PATH}" MODELFILE_PATH="${MODELFILE_PATH}" "${PYTHON_BIN}" - <<'PY'
+import os
+import sys
+from pathlib import Path
 
-ln -s "${BLOB_PATH}" "${TMP_STAGE}/chef-gemma-v3.2-q4_k_s.gguf"
-cp "$(dirname "$0")/../models/Modelfile.chef-gemma" "${TMP_STAGE}/Modelfile"
+try:
+    from huggingface_hub import HfApi
+except ImportError:
+    print("Error: huggingface_hub not installed. Run: pip install -U huggingface_hub", file=sys.stderr)
+    raise SystemExit(1)
 
-cat > "${TMP_STAGE}/README.md" <<EOF
----
+api = HfApi()
+try:
+    who = api.whoami()
+except Exception as exc:
+    print(f"Error: Not logged in to Hugging Face ({exc}). Run `hf auth login` first.", file=sys.stderr)
+    raise SystemExit(1)
+
+username = who.get("name") or "user"
+repo_id = os.environ.get("HF_REPO_ID") or f"{username}/chef-gemma-v3.2-GGUF"
+private = os.environ.get("PRIVATE", "0") == "1"
+blob_path = Path(os.environ["BLOB_PATH"])
+modelfile_path = Path(os.environ["MODELFILE_PATH"])
+
+print(f"Authenticated as: {username}", flush=True)
+print(f"Ensuring Hugging Face model repo exists: {repo_id} (private={private})...", flush=True)
+api.create_repo(repo_id=repo_id, repo_type="model", private=private, exist_ok=True)
+
+readme = f"""---
 license: apache-2.0
 base_model: google/gemma-4-26b-a4b-it
+library_name: gguf
 tags:
   - gguf
   - ollama
@@ -43,23 +61,45 @@ tags:
 
 # Chef Gemma V3.2 (GGUF)
 
-Fine-tuned Gemma 4 26B-A4B Mixture-of-Experts culinary model for **Beebo: Culinary Library** (\`Q4_K_S\`, ~14 GB VRAM).
-Handles multi-page recipe window segmentation, 3-checklist culinary taxonomy, 14-key structured card compilation, and Second Look quality auditing.
+Fine-tuned **Gemma 4 26B-A4B Mixture-of-Experts** culinary model (`Q4_K_S`, ~14 GB VRAM) built for **Beebo: Culinary Library**.
+
+Trained for deterministic local cookbook processing:
+- Overlapping multi-page recipe window segmentation (`[TASK: SEGMENT_WINDOW]`)
+- 3-checklist culinary taxonomy (`[TASK: CATEGORIZE_BATCH]`)
+- 14-key structured card compilation (`[TASK: STRUCTURE_CARD_OMNI]`)
+- Second Look quality auditing (`[TASK: SECOND_LOOK_JUDGE]`)
 
 ## Quick Start with Ollama
 
-\`\`\`bash
-ollama pull hf.co/${HF_REPO_ID}
-ollama cp hf.co/${HF_REPO_ID} chef-gemma:latest
-\`\`\`
-EOF
+```bash
+ollama pull hf.co/{repo_id}
+ollama cp hf.co/{repo_id} chef-gemma:latest
+```
+"""
 
-echo "Uploading Chef Gemma V3.2 GGUF + model card to https://huggingface.co/${HF_REPO_ID} ..."
-if [[ "$(basename "${CLI_BIN}")" == "hf" ]]; then
-  "${CLI_BIN}" repo create "${HF_REPO_ID}" --type model --exist-ok
-  "${CLI_BIN}" upload "${HF_REPO_ID}" "${TMP_STAGE}" . --repo-type model
-else
-  "${CLI_BIN}" repo create "${HF_REPO_ID}" --type model -y || true
-  "${CLI_BIN}" upload "${HF_REPO_ID}" "${TMP_STAGE}" . --repo-type model
-fi
-echo "Published! Anyone can now run: ./scripts/install_chef_gemma.sh"
+print("Uploading README.md and Modelfile...", flush=True)
+api.upload_file(
+    path_or_fileobj=readme.encode("utf-8"),
+    path_in_repo="README.md",
+    repo_id=repo_id,
+    repo_type="model",
+)
+if modelfile_path.is_file():
+    api.upload_file(
+        path_or_fileobj=str(modelfile_path),
+        path_in_repo="Modelfile",
+        repo_id=repo_id,
+        repo_type="model",
+    )
+
+size_gb = blob_path.stat().st_size / (1024 ** 3)
+print(f"Streaming GGUF weights ({size_gb:.2f} GiB) directly from {blob_path} -> {repo_id}/chef-gemma-v3.2-q4_k_s.gguf ...", flush=True)
+api.upload_file(
+    path_or_fileobj=str(blob_path),
+    path_in_repo="chef-gemma-v3.2-q4_k_s.gguf",
+    repo_id=repo_id,
+    repo_type="model",
+)
+print(f"\nSUCCESS! Published at: https://huggingface.co/{repo_id}", flush=True)
+print(f"Ollama pull command:   ollama pull hf.co/{repo_id}", flush=True)
+PY
