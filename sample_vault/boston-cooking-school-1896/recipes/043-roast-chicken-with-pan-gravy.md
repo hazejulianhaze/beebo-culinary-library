@@ -21,4 +21,4 @@ Crisp-skinned oven-roasted chicken basted with butter and finished with a browne
 4. Transfer chicken to a warm platter, pour off excess fat leaving 4 tablespoons in the pan, stir in flour until smooth and lightly browned, and whisk in stock gradually.
 5. Simmer gravy 5 minutes until glossy and season with salt and pepper before serving.
 
-#poultry #dairy #main-plate #roast
+#main-dish #poultry #cheese-dairy #baked-roasted

@@ -26,7 +26,7 @@ Drop DRM-free `.pdf` or `.epub` cookbooks onto the 5-pass Press to build a searc
 
 ## Quick Start
 
-The library server runs on **100% Python 3.10+ standard library** and boots immediately with a public-domain starter cookbook (*The Boston Cooking-School Cook Book*, 1896):
+The library server runs on **100% Python 3.10+ standard library** and starts with a **clean, empty shelf** (an optional 1896 public-domain demo book can be loaded or removed in one click from the UI):
 
 ```bash
 python3 server.py

@@ -24,4 +24,4 @@ A classic coastal chowder layered with crisp salt pork, sliced potatoes, tender 
 4. Layer potatoes and chopped hard clam parts in the kettle, sprinkle with salt and pepper, add 2 cups boiling water, and simmer 10 minutes.
 5. Add soft clam bellies, scalded milk, and butter; boil 3 minutes, pour strained heated clam liquor in just before serving, and float split crackers on top.
 
-#seafood #pork #dairy #soup #simmer
+#soup #seafood #pork #cheese-dairy #potato-root #simmered-boiled

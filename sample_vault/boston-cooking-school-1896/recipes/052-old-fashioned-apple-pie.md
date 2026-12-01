@@ -20,4 +20,4 @@ Spiced sour apples baked under a flaky double crust until bubbling and golden.
 3. Moisten rim of bottom crust with cold water, lay top crust loosely over the apples, trim 1/2 inch beyond the rim, fold under, and flute firmly.
 4. Cut 4 small steam vents in the top crust and bake 40 to 45 minutes in a moderate oven (375 F) until apples are tender and crust is golden brown.
 
-#dairy #tart #pastry #bake #vegetarian
+#pastry-tart #dessert #fruit #cheese-dairy #baked-roasted #vegetarian

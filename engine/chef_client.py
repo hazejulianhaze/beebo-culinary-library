@@ -1,4 +1,4 @@
-"""Zero-dependency Ollama HTTP client with automatic `0 MB` idle VRAM unload."""
+"""Zero-dependency Ollama `/api/chat` client with automatic `0 MB` idle VRAM unload."""
 from __future__ import annotations
 
 import json
@@ -15,7 +15,6 @@ FALLBACK_MODELS = ("chef-gemma", "chef-gemma:latest", "gemma4:12b", "qwen3.5:9b"
 
 
 def extract_json_object(raw: str) -> dict[str, Any] | None:
-    """Extract the first valid JSON object from an LLM response (handles fenced blocks)."""
     if not raw:
         return None
     s = raw.strip()
@@ -61,8 +60,9 @@ def detect_best_model(preferred: str | None = None, host: str = DEFAULT_OLLAMA_H
     return preferred or DEFAULT_CHEF_MODEL
 
 
-def generate_json(
-    prompt: str,
+def chat_json(
+    system_prompt: str,
+    user_prompt: str,
     *,
     model: str = DEFAULT_CHEF_MODEL,
     host: str = DEFAULT_OLLAMA_HOST,
@@ -72,17 +72,21 @@ def generate_json(
 ) -> dict[str, Any] | None:
     body = json.dumps({
         "model": model,
-        "prompt": prompt,
-        "format": "json",
         "stream": False,
+        "think": False,
+        "format": "json",
         "keep_alive": keep_alive,
         "options": {
             "temperature": temperature,
             "num_ctx": 8192,
         },
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
     }).encode("utf-8")
     req = urllib.request.Request(
-        f"{host.rstrip('/')}/api/generate",
+        f"{host.rstrip('/')}/api/chat",
         data=body,
         headers={"Content-Type": "application/json"},
         method="POST",
@@ -90,7 +94,8 @@ def generate_json(
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
-            return extract_json_object(str(payload.get("response") or ""))
+            content = ((payload.get("message") or {}).get("content") or "").strip()
+            return extract_json_object(content)
     except (urllib.error.URLError, TimeoutError, ValueError, OSError):
         return None
 
@@ -100,9 +105,9 @@ def unload_model(model: str, host: str = DEFAULT_OLLAMA_HOST) -> None:
     if not model:
         return
     try:
-        body = json.dumps({"model": model, "keep_alive": 0}).encode("utf-8")
+        body = json.dumps({"model": model, "keep_alive": 0, "messages": []}).encode("utf-8")
         req = urllib.request.Request(
-            f"{host.rstrip('/')}/api/generate",
+            f"{host.rstrip('/')}/api/chat",
             data=body,
             headers={"Content-Type": "application/json"},
             method="POST",

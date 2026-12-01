@@ -1,5 +1,5 @@
 """SQLite FTS5 index, Dish Family cluster graph, `< 1 ms` CPU Share Card drafter,
-and Second Look sidecar manager for Beebo: Culinary Library."""
+optional demo loader/remover, and Second Look sidecar manager."""
 from __future__ import annotations
 
 import hashlib
@@ -14,10 +14,10 @@ from typing import Any
 from .guardrails import (
     apply_stitch_repair,
     apply_title_taxonomy_guardrails,
-    clean_ocr_text,
     propose_span_stitch,
     validate_and_normalize_omni,
 )
+from .prompts import COOKING_STYLES, DISH_TYPES, MAIN_INGREDIENTS
 
 STOP_CLUSTER_WORDS = {
     "a", "an", "and", "the", "with", "in", "on", "of", "for", "to", "my",
@@ -79,19 +79,30 @@ def parse_recipe_markdown(md_path: Path, book_stem: str) -> dict[str, Any]:
     }
 
 
-def ensure_sample_vault(vault_dir: Path, sample_dir: Path) -> None:
-    """Copy the public-domain starter cookbook on first boot when `vault_dir` has no books."""
+def load_sample_book(vault_dir: Path, sample_dir: Path) -> int:
+    """Explicitly copy the optional public-domain 1896 demo book on user request."""
     vault_dir.mkdir(parents=True, exist_ok=True)
-    has_books = any(
-        d.is_dir() and not d.name.startswith(("_", ".")) and (d / "recipes").is_dir()
-        for d in vault_dir.iterdir()
-    )
-    if not has_books and sample_dir.is_dir():
+    copied = 0
+    if sample_dir.is_dir():
         for src_book in sorted(sample_dir.iterdir()):
             if src_book.is_dir() and not src_book.name.startswith("."):
                 dst_book = vault_dir / src_book.name
-                if not dst_book.exists():
-                    shutil.copytree(src_book, dst_book)
+                if dst_book.exists():
+                    shutil.rmtree(dst_book)
+                shutil.copytree(src_book, dst_book)
+                copied += 1
+    return copied
+
+
+def delete_book_from_vault(vault_dir: Path, book_stem: str) -> bool:
+    """Delete a book directory from `vault_dir` cleanly."""
+    if not book_stem or "/" in book_stem or ".." in book_stem or book_stem.startswith((".", "_")):
+        return False
+    target = (vault_dir / book_stem).resolve()
+    if target.parent != vault_dir.resolve() or not target.is_dir():
+        return False
+    shutil.rmtree(target)
+    return True
 
 
 def init_schema(conn: sqlite3.Connection) -> None:
@@ -115,9 +126,9 @@ def init_schema(conn: sqlite3.Connection) -> None:
             page INTEGER NOT NULL DEFAULT 1,
             pages_json TEXT NOT NULL DEFAULT '[1]',
             cluster_name TEXT NOT NULL DEFAULT '',
-            proteins_json TEXT NOT NULL DEFAULT '[]',
-            dish_forms_json TEXT NOT NULL DEFAULT '[]',
-            cook_styles_json TEXT NOT NULL DEFAULT '[]',
+            dish_types_json TEXT NOT NULL DEFAULT '[]',
+            main_ingredients_json TEXT NOT NULL DEFAULT '[]',
+            cooking_styles_json TEXT NOT NULL DEFAULT '[]',
             dietary_flags_json TEXT NOT NULL DEFAULT '[]',
             tags_csv TEXT NOT NULL DEFAULT '',
             prep_time_min INTEGER,
@@ -162,6 +173,7 @@ def _human_book_title(book_dir: Path) -> str:
 
 def rebuild_library_db(vault_dir: Path, db_path: Path) -> dict[str, Any]:
     """Index every `<book>/recipes/*.md` + `_work/omni_cards.json` into SQLite + FTS5."""
+    vault_dir.mkdir(parents=True, exist_ok=True)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
@@ -204,6 +216,18 @@ def rebuild_library_db(vault_dir: Path, db_path: Path) -> dict[str, Any]:
             for md in md_files:
                 parsed = parse_recipe_markdown(md, stem)
                 card_key = f"{stem}/{md.name}"
+                guarded = apply_title_taxonomy_guardrails(
+                    {
+                        "dish_type": [t for t in parsed["tags"] if t in DISH_TYPES],
+                        "main_ingredients": [t for t in parsed["tags"] if t in MAIN_INGREDIENTS],
+                        "cooking_style": [t for t in parsed["tags"] if t in COOKING_STYLES],
+                    },
+                    parsed["title"],
+                )
+                dish_types = guarded["dish_type"]
+                main_ings = guarded["main_ingredients"]
+                cook_styles = guarded["cooking_style"]
+
                 omni_raw = omni_map.get(md.name)
                 omni_valid = None
                 if omni_raw:
@@ -218,42 +242,39 @@ def rebuild_library_db(vault_dir: Path, db_path: Path) -> dict[str, Any]:
                 if omni_valid:
                     b_omni += 1
                     total_omni += 1
-                    proteins = omni_valid["proteins"]
-                    forms = omni_valid["dish_forms"]
-                    styles = omni_valid["cook_styles"]
-                    dietary = omni_valid["dietary_flags"]
-                    prep_m = omni_valid["prep_time_min"]
-                    cook_m = omni_valid["cook_time_min"]
-                    passive_m = omni_valid["passive_time_min"]
-                    total_m = omni_valid["total_time_min"]
-                    servings = omni_valid["servings"]
-                    yield_text = omni_valid["yield_text"]
-                    headnote = omni_valid["headnote"]
+                    prep_m = omni_valid["prep_minutes"]
+                    cook_m = omni_valid["cook_minutes"]
+                    passive_m = omni_valid["passive_minutes"]
+                    total_m = (
+                        (prep_m or 0) + (cook_m or 0) + (passive_m or 0)
+                        if any(x is not None for x in (prep_m, cook_m, passive_m))
+                        else None
+                    )
+                    servings = omni_valid["servings_min"]
+                    yield_text = omni_valid["yield_raw"] or ""
+                    headnote = omni_valid["headnote"] or omni_valid["shelf_summary"] or ""
                     equipment = omni_valid["equipment"]
+                    dietary_flags = [
+                        k.replace("_", "-")
+                        for k, on in (omni_valid["dietary_flags"] or {}).items()
+                        if on
+                    ]
                     structured_str = json.dumps(omni_valid, ensure_ascii=False)
                 else:
-                    guarded = apply_title_taxonomy_guardrails(
-                        {
-                            "proteins": parsed["tags"],
-                            "dish_forms": parsed["tags"],
-                            "cook_styles": parsed["tags"],
-                            "dietary_flags": parsed["tags"],
-                        },
-                        parsed["title"],
-                    )
-                    proteins = guarded["proteins"]
-                    forms = guarded["dish_forms"]
-                    styles = guarded["cook_styles"]
-                    dietary = guarded["dietary_flags"]
                     prep_m = cook_m = passive_m = total_m = servings = None
                     yield_text = ""
                     headnote = ""
                     equipment = []
+                    dietary_flags = [
+                        t for t in parsed["tags"]
+                        if t in ("dairy-free", "gluten-free", "nut-free", "spicy", "vegan", "vegetarian")
+                    ]
                     structured_str = None
 
-                all_tags = list(dict.fromkeys([*parsed["tags"], *proteins, *forms, *styles, *dietary]))
-                all_tags = [t for t in all_tags if t and t != "none"]
-                tags_csv = ", ".join(all_tags)
+                all_tags = list(dict.fromkeys([
+                    *dish_types, *main_ings, *cook_styles, *dietary_flags,
+                ]))
+                tags_csv = ", ".join(t for t in all_tags if t)
                 cname = canonical_cluster_name(parsed["title"])
                 clusters.add(cname)
 
@@ -261,8 +282,8 @@ def rebuild_library_db(vault_dir: Path, db_path: Path) -> dict[str, Any]:
                     """
                     INSERT INTO recipes (
                         card_key, book_stem, book_title, filename, file_path, title,
-                        page, pages_json, cluster_name, proteins_json, dish_forms_json,
-                        cook_styles_json, dietary_flags_json, tags_csv,
+                        page, pages_json, cluster_name, dish_types_json, main_ingredients_json,
+                        cooking_styles_json, dietary_flags_json, tags_csv,
                         prep_time_min, cook_time_min, passive_time_min, total_time_min,
                         servings, yield_text, headnote, equipment_json, structured_json,
                         content, is_favorite
@@ -271,8 +292,8 @@ def rebuild_library_db(vault_dir: Path, db_path: Path) -> dict[str, Any]:
                     (
                         card_key, stem, btitle, md.name, str(md), parsed["title"],
                         parsed["page"], json.dumps(parsed["pages"]), cname,
-                        json.dumps(proteins), json.dumps(forms),
-                        json.dumps(styles), json.dumps(dietary), tags_csv,
+                        json.dumps(dish_types), json.dumps(main_ings),
+                        json.dumps(cook_styles), json.dumps(dietary_flags), tags_csv,
                         prep_m, cook_m, passive_m, total_m,
                         servings, yield_text, headnote, json.dumps(equipment),
                         structured_str, parsed["content"], 1 if card_key in favs else 0,
@@ -302,7 +323,7 @@ def rebuild_library_db(vault_dir: Path, db_path: Path) -> dict[str, Any]:
 
 
 def draft_share_card_fast(row: dict[str, Any]) -> dict[str, Any]:
-    """Draft a complete structured Share Card on CPU in `< 1 ms` (0 MB VRAM)."""
+    """Draft a complete Share Card on CPU in `< 1 ms` (0 MB VRAM)."""
     sjson = row.get("structured_json")
     if sjson:
         try:
@@ -313,11 +334,25 @@ def draft_share_card_fast(row: dict[str, Any]) -> dict[str, Any]:
                 fallback_title=row.get("title") or "",
             )
             if ok and norm_o:
-                return {**norm_o, "drafted_by": "omni_fast_cpu"}
+                return {
+                    "title": norm_o["canonical_title"],
+                    "headnote": norm_o["headnote"] or norm_o["shelf_summary"],
+                    "yield_text": norm_o["yield_raw"] or "",
+                    "servings": norm_o["servings_min"],
+                    "prep_time_min": norm_o["prep_minutes"],
+                    "cook_time_min": norm_o["cook_minutes"],
+                    "passive_time_min": norm_o["passive_minutes"],
+                    "equipment": norm_o["equipment"],
+                    "ingredient_groups": [
+                        {"heading": g.get("group") or "", "items": g.get("items") or []}
+                        for g in norm_o["ingredient_groups"]
+                    ],
+                    "steps": [s["text"] for s in norm_o["method_steps"]],
+                    "drafted_by": "omni_fast_cpu",
+                }
         except Exception:
             pass
 
-    # Deterministic Markdown parser fallback when Omni JSON has not been compiled yet
     lines = (row.get("content") or "").splitlines()
     ing: list[str] = []
     steps: list[str] = []
@@ -348,12 +383,7 @@ def draft_share_card_fast(row: dict[str, Any]) -> dict[str, Any]:
         "prep_time_min": row.get("prep_time_min"),
         "cook_time_min": row.get("cook_time_min"),
         "passive_time_min": row.get("passive_time_min"),
-        "total_time_min": row.get("total_time_min"),
         "equipment": json.loads(row.get("equipment_json") or "[]"),
-        "dietary_flags": json.loads(row.get("dietary_flags_json") or "[]"),
-        "proteins": json.loads(row.get("proteins_json") or "[]"),
-        "dish_forms": json.loads(row.get("dish_forms_json") or "[]"),
-        "cook_styles": json.loads(row.get("cook_styles_json") or "[]"),
         "ingredient_groups": [{"heading": "", "items": ing}],
         "steps": steps,
         "drafted_by": "markdown_fallback_cpu",
@@ -361,7 +391,7 @@ def draft_share_card_fast(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def sweep_second_look(vault_dir: Path) -> dict[str, Any]:
-    """Run deterministic Second Look checks across `vault_dir` and maintain `proofread.json`."""
+    vault_dir.mkdir(parents=True, exist_ok=True)
     sidecar_path = vault_dir / "proofread.json"
     prev_map: dict[str, dict] = {}
     if sidecar_path.is_file():

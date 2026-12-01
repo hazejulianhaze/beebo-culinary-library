@@ -22,4 +22,4 @@ Soft, buttery yeast dinner rolls folded with a pocket crease so they pull apart 
 5. Crease across the middle of each round with the dull back of a knife, brush lightly with melted butter, fold over, and press edges together.
 6. Arrange 1 inch apart in a buttered pan, let rise until light, and bake in a hot oven (400 F) for 12 to 15 minutes.
 
-#dairy #bread #bake #vegetarian
+#bread #cheese-dairy #baked-roasted #vegetarian

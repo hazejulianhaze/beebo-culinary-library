@@ -1,25 +1,16 @@
 #!/usr/bin/env python3
-"""Standalone 5-Pass Cookbook Ingest Pipeline for Beebo: Culinary Library.
-
-Supports `.pdf`, `.epub` (requires `pymupdf`), and plain `.txt`/`.md` recipe manuscripts:
-  Pass 1: Safe EPUB conversion + Check Zero-B visual-ink gate + OCR/text cleanup
-  Pass 2: Overlapping multi-page windowed segmentation (`Chef Gemma V3.2` or 8GB fallback,
-          with deterministic heading heuristic fallback if Ollama is offline)
-  Pass 3: Markdown card assembly + guardrailed 3-checklist culinary tagging
-  Pass 4: 14-Key `STRUCTURE_CARD_OMNI` compilation + strict Quantity Guard verification
-  Pass 5: Second Look sweep + SQLite FTS5 & Dish Cluster sync + `0 MB` VRAM unload
-"""
+"""Standalone 5-Pass Cookbook Ingest Pipeline for Beebo: Culinary Library."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 import re
-import sys
+import shutil
 from pathlib import Path
 from typing import Any, Callable
 
-from engine.chef_client import detect_best_model, generate_json, unload_model
+from engine.chef_client import chat_json, detect_best_model, unload_model
 from engine.guardrails import (
     apply_title_taxonomy_guardrails,
     clean_ocr_text,
@@ -28,10 +19,9 @@ from engine.guardrails import (
 from engine.library_db import rebuild_library_db, slugify, sweep_second_look
 from engine.pdf_guard import convert_epub_to_safe_pdf, extract_pdf_pages_and_audit_ink
 from engine.prompts import (
-    build_categorize_batch_prompt,
-    build_omni_card_prompt,
-    build_segment_window_prompt,
-    is_chef_gemma_model,
+    build_categorize_batch_messages,
+    build_omni_card_messages,
+    build_segment_window_messages,
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -40,7 +30,6 @@ DEFAULT_DB = BASE_DIR / "data" / "library.db"
 
 
 def _heuristic_segment_pages(pages: list[tuple[int, str]]) -> list[dict[str, Any]]:
-    """Deterministic fallback segmenter when running offline without Ollama."""
     spans: list[dict[str, Any]] = []
     for pg, txt in pages:
         lines = [ln.strip() for ln in (txt or "").splitlines() if ln.strip()]
@@ -95,10 +84,10 @@ def _format_markdown_card(title: str, raw_text: str, start_pg: int, end_pg: int,
         if steps:
             numbered = [f"{i}. {re.sub(r'^\\d+[.)]\\s*', '', s)}" for i, s in enumerate(steps, 1)]
             parts.append("## Method\n\n" + "\n".join(numbered))
-        body = "\n\n".join(parts) if parts else "\n".join(lines)
+        body = "\n".join(parts) if parts else "\n".join(lines)
 
     pg_label = f"{start_pg}" if start_pg == end_pg else f"{start_pg}-{end_pg}"
-    tag_line = " ".join(f"#{t}" for t in tags if t and t != "none")
+    tag_line = " ".join(f"#{t}" for t in tags if t)
     out = f"# {title}\n\nPages: {pg_label}\n\n{body.strip()}\n"
     if tag_line:
         out += f"\n{tag_line}\n"
@@ -115,7 +104,6 @@ def ingest_book(
     use_llm: bool = True,
     progress_cb: Callable[[int, str, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Run the 5-pass V3.2 ingest pipeline on `source_path` and sync `library.db`."""
     def _emit(step: int, phase: str, detail: str) -> None:
         if progress_cb:
             progress_cb(step, phase, detail)
@@ -134,10 +122,8 @@ def ingest_book(
     rec_dir.mkdir(parents=True, exist_ok=True)
 
     active_model = detect_best_model(model) if use_llm else ""
-    compact = is_chef_gemma_model(active_model)
 
     try:
-        # Pass 1: Pre-Flight Ink Check & Page Extraction
         _emit(1, "Pass 1/5 — Pre-Flight & OCR", f"Reading {src.name} and checking visual ink...")
         ext = src.suffix.lower()
         blank_pages: list[int] = []
@@ -152,7 +138,6 @@ def ingest_book(
         elif ext == ".pdf":
             pdf_target = book_dir / f"{stem}.pdf"
             if src.resolve() != pdf_target.resolve():
-                import shutil
                 shutil.copy2(src, pdf_target)
             ink_res = extract_pdf_pages_and_audit_ink(pdf_target)
             blank_pages = ink_res["blank_text_pages"]
@@ -165,7 +150,6 @@ def ingest_book(
         for pg, txt in pages:
             (ocr_dir / f"page_{pg:03d}.txt").write_text(txt + "\n", encoding="utf-8")
 
-        # Pass 2: Windowed Multi-Page Segmentation
         _emit(2, "Pass 2/5 — Windowed Segmentation", f"Mapping recipe boundaries across {len(pages)} pages...")
         spans: list[dict[str, Any]] = []
         if use_llm and active_model and pages:
@@ -173,11 +157,11 @@ def ingest_book(
             seen_starts: set[tuple[int, str]] = set()
             for idx in range(0, len(pages), stride):
                 window = pages[idx : idx + win_size]
-                prompt = build_segment_window_prompt(window, compact=compact)
-                res = generate_json(prompt, model=active_model)
+                sys_p, usr_p = build_segment_window_messages(btitle, window)
+                res = chat_json(sys_p, usr_p, model=active_model)
                 for r in (res or {}).get("recipes") or []:
                     try:
-                        t = str(r.get("title") or "").strip()
+                        t = str(r.get("canonical_title") or r.get("title") or "").strip()
                         sp = int(r.get("start_page") or window[0][0])
                         ep = max(sp, int(r.get("end_page") or sp))
                         key = (sp, t.lower())
@@ -189,8 +173,7 @@ def ingest_book(
         if not spans:
             spans = _heuristic_segment_pages(pages)
 
-        # Pass 3: Card Assembly & Guardrailed 3-Checklist Tagging
-        _emit(3, "Pass 3/5 — Guardrailed Tagging", f"Assembling and tagging {len(spans)} recipe cards...")
+        _emit(3, "Pass 3/5 — 57-Tag Categorizer", f"Assembling and tagging {len(spans)} recipe cards...")
         page_map = dict(pages)
         assembled: list[dict[str, Any]] = []
         for idx, sp_info in enumerate(spans, 1):
@@ -198,48 +181,46 @@ def ingest_book(
             body_txt = "\n\n".join(page_map.get(p, "") for p in range(sp, ep + 1)).strip()
             if not body_txt:
                 continue
-            cid = f"{idx:03d}"
             assembled.append({
-                "id": cid,
+                "id": f"{idx:03d}",
                 "title": sp_info["title"],
                 "start_page": sp,
                 "end_page": ep,
                 "body": body_txt,
             })
 
-        tag_lookup: dict[str, dict[str, list[str]]] = {}
+        tag_lookup: dict[str, dict[str, Any]] = {}
         if use_llm and active_model and assembled:
-            for i in range(0, len(assembled), 8):
-                batch = assembled[i : i + 8]
-                prompt = build_categorize_batch_prompt(batch, compact=compact)
-                res = generate_json(prompt, model=active_model)
-                for item in (res or {}).get("items") or []:
+            for i in range(0, len(assembled), 10):
+                batch = assembled[i : i + 10]
+                sys_p, usr_p = build_categorize_batch_messages(batch)
+                res = chat_json(sys_p, usr_p, model=active_model)
+                for item in (res or {}).get("results") or (res or {}).get("items") or []:
                     if isinstance(item, dict) and item.get("id"):
                         tag_lookup[str(item["id"])] = item
 
         written_cards: list[tuple[str, str, str]] = []
         for rec in assembled:
             raw_cat = tag_lookup.get(rec["id"]) or {}
-            guarded = apply_title_taxonomy_guardrails(raw_cat, rec["title"])
+            clean_t = str(raw_cat.get("clean_title") or rec["title"]).strip() or rec["title"]
+            guarded = apply_title_taxonomy_guardrails(raw_cat, clean_t)
             flat_tags = list(dict.fromkeys([
-                *guarded["proteins"],
-                *guarded["dish_forms"],
-                *guarded["cook_styles"],
-                *guarded["dietary_flags"],
+                *guarded["dish_type"],
+                *guarded["main_ingredients"],
+                *guarded["cooking_style"],
             ]))
-            fname = f"{rec['start_page']:03d}-{slugify(rec['title'])}.md"
-            md_text = _format_markdown_card(rec["title"], rec["body"], rec["start_page"], rec["end_page"], flat_tags)
+            fname = f"{rec['start_page']:03d}-{slugify(clean_t)}.md"
+            md_text = _format_markdown_card(clean_t, rec["body"], rec["start_page"], rec["end_page"], flat_tags)
             (rec_dir / fname).write_text(md_text, encoding="utf-8")
-            written_cards.append((fname, rec["title"], md_text))
+            written_cards.append((fname, clean_t, md_text))
 
-        # Pass 4: 14-Key Omni Compilation + Strict Quantity Guard
         _emit(4, "Pass 4/5 — 14-Key Omni + Quantity Guard", f"Compiling structured JSON for {len(written_cards)} cards...")
         omni_cards: dict[str, Any] = {}
         if use_llm and active_model:
             for fname, title, md_text in written_cards:
-                prompt = build_omni_card_prompt(title, md_text, compact=compact)
-                cand = generate_json(prompt, model=active_model)
-                ok, norm_o, _reason = validate_and_normalize_omni(
+                sys_p, usr_p = build_omni_card_messages(md_text)
+                cand = chat_json(sys_p, usr_p, model=active_model)
+                ok, norm_o, _ = validate_and_normalize_omni(
                     cand,
                     source_markdown=md_text,
                     fallback_title=title,
@@ -266,7 +247,6 @@ def ingest_book(
             encoding="utf-8",
         )
 
-        # Pass 5: Audit, Second Look & SQLite Index Sync
         _emit(5, "Pass 5/5 — Audit & Library Sync", "Running Second Look sweep, syncing FTS5 & dish clusters, and unloading VRAM...")
         sweep_second_look(vault_dir)
         sync_stats = rebuild_library_db(vault_dir, db_path)
@@ -298,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
         book_title=args.title,
         model=args.model,
         use_llm=not args.offline,
-        progress_cb=lambda step, phase, msg: print(f"[{phase}] {msg}", flush=True),
+        progress_cb=lambda _step, phase, msg: print(f"[{phase}] {msg}", flush=True),
     )
     print(json.dumps(res, indent=2))
     return 0

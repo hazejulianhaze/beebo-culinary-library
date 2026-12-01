@@ -1,41 +1,18 @@
-"""Deterministic guardrails: AI proposes, Python verifies.
-
-Includes:
-  1. OCR ligature & garbled fraction repair (`clean_ocr_text`).
-  2. Quantity Guard (`verify_omni_quantities`) — rejects any structured JSON
-     where an ingredient quantity/number is invented or altered vs the source card.
-  3. 14-Key Omni schema normalizer & validator (`validate_and_normalize_omni`).
-  4. Title-taxonomy guardrails (`apply_title_taxonomy_guardrails`) — prevents
-     surface-word misclassifications (e.g. spiced tea as soup, pizza sauce as bread,
-     éclair/choux as cake, vegetarian titles keeping meat tags).
-  5. Monotonic Span Stitcher (`propose_span_stitch`) — recovers dropped opening or
-     page-boundary ingredient lines directly from raw page OCR.
-"""
+"""Deterministic guardrails for the V3.2 57-Tag Bank and 14-Key Omni Contract."""
 from __future__ import annotations
 
 import re
 from typing import Any
 
-from .prompts import COOK_STYLE_VOCAB, DIETARY_VOCAB, DISH_FORM_VOCAB, PROTEIN_VOCAB
+from .prompts import COOKING_STYLES, DIETARY_FLAG_KEYS, DISH_TYPES, MAIN_INGREDIENTS
 
 VULGAR_FRAC_MAP = {
-    "¼": "1/4",
-    "½": "1/2",
-    "¾": "3/4",
-    "⅓": "1/3",
-    "⅔": "2/3",
-    "⅛": "1/8",
-    "⅜": "3/8",
-    "⅝": "5/8",
-    "⅞": "7/8",
+    "¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3",
+    "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8",
 }
 
 LIGATURE_MAP = {
-    "\ufb00": "ff",
-    "\ufb01": "fi",
-    "\ufb02": "fl",
-    "\ufb03": "ffi",
-    "\ufb04": "ffl",
+    "\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi", "\ufb04": "ffl",
 }
 
 _GARBLED_SPACE_FRAC_RE = re.compile(r"\b([1-7])\s*/\s*([2348])\b")
@@ -49,7 +26,6 @@ _ING_LINE_RE = re.compile(
 
 
 def clean_ocr_text(raw: str) -> str:
-    """Normalize ligatures, strip stray CID placeholders, and repair split fractions."""
     if not raw:
         return ""
     text = raw
@@ -62,30 +38,25 @@ def clean_ocr_text(raw: str) -> str:
 
 
 def normalize_numeric_tokens(text: str) -> list[str]:
-    """Extract canonical numeric/fraction tokens from text for Quantity Guard checks."""
     s = text or ""
     for vf, ascii_f in VULGAR_FRAC_MAP.items():
         s = re.sub(rf"(\d)\s*{re.escape(vf)}", rf"\1 {ascii_f}", s)
         s = s.replace(vf, ascii_f)
     s = _GARBLED_SPACE_FRAC_RE.sub(r"\1/\2", s)
-    tokens = [re.sub(r"\s+", " ", m.group(0).strip()) for m in _QTY_TOKEN_RE.finditer(s)]
-    return tokens
+    return [re.sub(r"\s+", " ", m.group(0).strip()) for m in _QTY_TOKEN_RE.finditer(s)]
 
 
 def verify_omni_quantities(source_markdown: str, omni: dict[str, Any]) -> tuple[bool, str]:
-    """Ensure structured `ingredient_groups` never invent numbers absent from `source_markdown`."""
     groups = omni.get("ingredient_groups")
     if not isinstance(groups, list) or not groups:
         return False, "missing_ingredient_groups"
 
-    # Strip page metadata and trailing #tag footers from source before tokenizing
     body_lines = [
         ln for ln in (source_markdown or "").splitlines()
         if not ln.strip().startswith(("<!--", "Source:", "Pages:"))
         and not re.match(r"^\s*(?:#[a-z0-9_-]+\s*)+$", ln.strip(), re.I)
     ]
     source_tokens = set(normalize_numeric_tokens("\n".join(body_lines)))
-    # Permit sub-parts of compound fractions ("1 1/2" permits "1" and "1/2")
     expanded_source = set(source_tokens)
     for tok in list(source_tokens):
         if " " in tok:
@@ -112,75 +83,66 @@ def verify_omni_quantities(source_markdown: str, omni: dict[str, Any]) -> tuple[
     return True, "ok"
 
 
-def apply_title_taxonomy_guardrails(cat: dict[str, list[str]], title: str) -> dict[str, list[str]]:
-    """Enforce deterministic culinary guardrails over LLM-proposed tags."""
-    proteins = [p for p in (cat.get("proteins") or []) if p in PROTEIN_VOCAB]
-    forms = [f for f in (cat.get("dish_forms") or []) if f in DISH_FORM_VOCAB]
-    styles = [s for s in (cat.get("cook_styles") or []) if s in COOK_STYLE_VOCAB]
-    dietary = [d for d in (cat.get("dietary_flags") or []) if d in DIETARY_VOCAB]
+def apply_title_taxonomy_guardrails(cat: dict[str, Any], title: str) -> dict[str, list[str]]:
+    """Enforce deterministic culinary guardrails across the 57-tag V3.2 vocabulary."""
+    raw_dish = cat.get("dish_type") or cat.get("dish_forms") or []
+    raw_ing = cat.get("main_ingredients") or cat.get("proteins") or []
+    raw_style = cat.get("cooking_style") or cat.get("cook_styles") or []
+
+    dish_type = [d for d in raw_dish if d in DISH_TYPES]
+    main_ing = [m for m in raw_ing if m in MAIN_INGREDIENTS]
+    cook_style = [c for c in raw_style if c in COOKING_STYLES]
 
     t = (title or "").lower()
 
-    # 1. Tea / chai / tisane / coffee is a beverage, never soup
-    if re.search(r"\b(tea|chai|tisane|infusion|espresso|latte|coffee|lemonade|cocktail)\b", t):
-        forms = [f for f in forms if f != "soup"]
-        if "beverage" not in forms:
-            forms.insert(0, "beverage")
+    # 1. Tea / chai / tisane / coffee is drink, never soup; cocktails -> cocktail
+    if re.search(r"\b(cocktail|martini|negroni|margarita|daiquiri|spritz)\b", t):
+        dish_type = [d for d in dish_type if d != "soup"]
+        if "cocktail" not in dish_type:
+            dish_type.insert(0, "cocktail")
+    elif re.search(r"\b(tea|chai|tisane|infusion|espresso|latte|coffee|lemonade)\b", t):
+        dish_type = [d for d in dish_type if d != "soup"]
+        if "drink" not in dish_type:
+            dish_type.insert(0, "drink")
 
-    # 2. Pizza sauce / spice blend is a sauce/seasoning, never bread/pizza
+    # 2. Pizza sauce / spice blend vs pizza / focaccia
     if re.search(r"\b(pizza\s+sauce|marinara|spice\s+blend|rub|garam\s+masala)\b", t):
-        forms = [f for f in forms if f not in ("bread", "pizza-flatbread")]
-        target = "seasoning-blend" if re.search(r"\b(blend|rub|garam\s+masala)\b", t) else "sauce-condiment"
-        if target not in forms:
-            forms.insert(0, target)
+        dish_type = [d for d in dish_type if d not in ("bread", "pizza-flatbread")]
+        target = "seasoning-blend" if re.search(r"\b(blend|rub|garam\s+masala)\b", t) else "sauce-gravy"
+        if target not in dish_type:
+            dish_type.insert(0, target)
     elif re.search(r"\b(pizza|calzone|focaccia)\b", t):
-        forms = [f for f in forms if f not in ("pastry", "cake")]
-        if "pizza-flatbread" not in forms:
-            forms.insert(0, "pizza-flatbread")
+        dish_type = [d for d in dish_type if d not in ("pastry-tart", "cake")]
+        if "pizza-flatbread" not in dish_type:
+            dish_type.insert(0, "pizza-flatbread")
 
-    # 3. Choux / éclair / profiterole is pastry, not cake
+    # 3. Choux / éclair / profiterole / croissant -> pastry-tart, not cake
     if re.search(r"\b(eclair|éclair|profiterole|choux|croissant|galette)\b", t):
-        forms = [f for f in forms if f != "cake"]
-        if "pastry" not in forms:
-            forms.insert(0, "pastry")
+        dish_type = [d for d in dish_type if d != "cake"]
+        if "pastry-tart" not in dish_type:
+            dish_type.insert(0, "pastry-tart")
 
-    # 4. Rice pudding / kheer / payasam is pudding-custard, not pastry
+    # 4. Rice pudding / kheer / payasam / custard -> dessert, not pastry-tart
     if re.search(r"\b(rice\s+pudding|kheer|payasam|custard|crème\s+brûlée|creme\s+brulee)\b", t):
-        forms = [f for f in forms if f != "pastry"]
-        if "pudding-custard" not in forms:
-            forms.insert(0, "pudding-custard")
+        dish_type = [d for d in dish_type if d != "pastry-tart"]
+        if "dessert" not in dish_type:
+            dish_type.insert(0, "dessert")
 
     # 5. Legume / tofu title attestation
-    if re.search(r"\b(lentil|chickpea|chann?a|chole|rajma|dal|dahl|black\s+bean|white\s+bean|cannellini)\b", t):
-        proteins = [p for p in proteins if p != "none"]
-        if "legume" not in proteins:
-            proteins.append("legume")
-    if re.search(r"\b(tofu|tempeh)\b", t):
-        proteins = [p for p in proteins if p != "none"]
-        if "tofu-tempeh" not in proteins:
-            proteins.append("tofu-tempeh")
+    if re.search(r"\b(lentil|chickpea|chann?a|chole|rajma|dal|dahl|tofu|tempeh|black\s+bean|white\s+bean|navy\s+bean)\b", t):
+        if "legume" not in main_ing:
+            main_ing.append("legume")
 
     # 6. Explicit vegan / vegetarian titles never carry meat/seafood tags
     if re.search(r"\b(vegan|vegetarian|meatless|plant[- ]based)\b", t):
-        proteins = [p for p in proteins if p not in ("beef", "pork", "poultry", "lamb", "game", "seafood")]
+        main_ing = [m for m in main_ing if m not in ("beef", "pork", "lamb", "poultry", "seafood", "game-offal")]
         if "vegan" in t:
-            proteins = [p for p in proteins if p not in ("egg", "dairy")]
-            for flag in ("vegan", "vegetarian", "dairy-free"):
-                if flag not in dietary:
-                    dietary.append(flag)
-        elif "vegetarian" not in dietary:
-            dietary.append("vegetarian")
-
-    if not proteins:
-        proteins = ["none"]
-    if len(proteins) > 1 and "none" in proteins:
-        proteins = [p for p in proteins if p != "none"]
+            main_ing = [m for m in main_ing if m not in ("eggs", "cheese-dairy")]
 
     return {
-        "proteins": list(dict.fromkeys(proteins)),
-        "dish_forms": list(dict.fromkeys(forms)) or ["main-plate"],
-        "cook_styles": list(dict.fromkeys(styles)),
-        "dietary_flags": list(dict.fromkeys(dietary)),
+        "dish_type": list(dict.fromkeys(dish_type))[:2] or ["main-dish"],
+        "main_ingredients": list(dict.fromkeys(main_ing))[:4],
+        "cooking_style": list(dict.fromkeys(cook_style))[:2],
     }
 
 
@@ -190,11 +152,11 @@ def validate_and_normalize_omni(
     source_markdown: str,
     fallback_title: str = "",
 ) -> tuple[bool, dict[str, Any] | None, str]:
-    """Validate structured Omni JSON against schema + Quantity Guard."""
+    """Validate & normalize 14-key `STRUCTURE_CARD_OMNI` payloads + Quantity Guard."""
     if not isinstance(raw, dict):
         return False, None, "not_a_dict"
 
-    title = str(raw.get("title") or fallback_title or "").strip()
+    title = str(raw.get("canonical_title") or raw.get("title") or fallback_title or "").strip()
     if not title:
         return False, None, "missing_title"
 
@@ -214,58 +176,64 @@ def validate_and_normalize_omni(
             if isinstance(g, dict):
                 items = [clean_ocr_text(str(x)) for x in (g.get("items") or []) if str(x or "").strip()]
                 if items:
+                    grp_name = g.get("group") if "group" in g else g.get("heading")
                     norm_groups.append({
-                        "heading": str(g.get("heading") or "").strip(),
+                        "group": str(grp_name).strip() if grp_name else None,
                         "items": items,
                     })
-            elif isinstance(g, str) and g.strip():
-                norm_groups.setdefault if False else None
-                if not norm_groups:
-                    norm_groups.append({"heading": "", "items": []})
-                norm_groups[0]["items"].append(clean_ocr_text(g))
 
-    steps_in = raw.get("steps") or []
-    norm_steps = [
-        re.sub(r"^\s*\d+[.)]\s*", "", clean_ocr_text(str(s))).strip()
-        for s in (steps_in if isinstance(steps_in, list) else [])
-        if str(s or "").strip()
-    ]
+    raw_steps = raw.get("method_steps") if "method_steps" in raw else (raw.get("steps") or [])
+    norm_steps: list[dict[str, Any]] = []
+    if isinstance(raw_steps, list):
+        for idx, s in enumerate(raw_steps, 1):
+            if isinstance(s, dict):
+                txt = clean_ocr_text(str(s.get("text") or "")).strip()
+                if txt:
+                    norm_steps.append({
+                        "group": str(s["group"]).strip() if s.get("group") else None,
+                        "step": int(s.get("step") or idx),
+                        "text": re.sub(r"^\s*\d+[.)]\s*", "", txt),
+                    })
+            elif str(s or "").strip():
+                norm_steps.append({
+                    "group": None,
+                    "step": idx,
+                    "text": re.sub(r"^\s*\d+[.)]\s*", "", clean_ocr_text(str(s))).strip(),
+                })
     if not norm_steps:
         return False, None, "missing_steps"
 
-    tags = apply_title_taxonomy_guardrails(
-        {
-            "proteins": [str(x).lower().strip() for x in (raw.get("proteins") or [])],
-            "dish_forms": [str(x).lower().strip() for x in (raw.get("dish_forms") or [])],
-            "cook_styles": [str(x).lower().strip() for x in (raw.get("cook_styles") or [])],
-            "dietary_flags": [str(x).lower().strip() for x in (raw.get("dietary_flags") or [])],
-        },
-        title,
-    )
+    df_raw = raw.get("dietary_flags")
+    dietary_dict: dict[str, bool] = {k: False for k in DIETARY_FLAG_KEYS}
+    if isinstance(df_raw, dict):
+        for k in DIETARY_FLAG_KEYS:
+            dietary_dict[k] = bool(df_raw.get(k, False))
+    elif isinstance(df_raw, list):
+        norm_l = {str(x).lower().replace("-", "_") for x in df_raw}
+        for k in DIETARY_FLAG_KEYS:
+            dietary_dict[k] = k in norm_l
 
-    prep = _opt_int(raw.get("prep_time_min"))
-    cook = _opt_int(raw.get("cook_time_min"))
-    passive = _opt_int(raw.get("passive_time_min"))
-    total = _opt_int(raw.get("total_time_min"))
-    if total is None and any(x is not None for x in (prep, cook, passive)):
-        total = (prep or 0) + (cook or 0) + (passive or 0)
+    s_min = _opt_int(raw.get("servings_min") if "servings_min" in raw else raw.get("servings"))
+    s_max = _opt_int(raw.get("servings_max")) or s_min
+    prep_m = _opt_int(raw.get("prep_minutes") if "prep_minutes" in raw else raw.get("prep_time_min"))
+    cook_m = _opt_int(raw.get("cook_minutes") if "cook_minutes" in raw else raw.get("cook_time_min"))
+    passive_m = _opt_int(raw.get("passive_minutes") if "passive_minutes" in raw else raw.get("passive_time_min"))
 
     normalized = {
-        "title": title,
-        "headnote": clean_ocr_text(str(raw.get("headnote") or "")),
-        "yield_text": clean_ocr_text(str(raw.get("yield_text") or "")),
-        "servings": _opt_int(raw.get("servings")),
-        "prep_time_min": prep,
-        "cook_time_min": cook,
-        "passive_time_min": passive,
-        "total_time_min": total,
-        "equipment": [str(e).strip().lower() for e in (raw.get("equipment") or []) if str(e or "").strip()][:12],
-        "dietary_flags": tags["dietary_flags"],
-        "proteins": tags["proteins"],
-        "dish_forms": tags["dish_forms"],
-        "cook_styles": tags["cook_styles"],
+        "canonical_title": title,
+        "shelf_summary": clean_ocr_text(str(raw.get("shelf_summary") or raw.get("headnote") or "")),
+        "headnote": clean_ocr_text(str(raw.get("headnote") or "")) or None,
+        "yield_raw": clean_ocr_text(str(raw.get("yield_raw") or raw.get("yield_text") or "")) or None,
+        "servings_min": s_min,
+        "servings_max": s_max,
+        "prep_minutes": prep_m,
+        "cook_minutes": cook_m,
+        "passive_minutes": passive_m,
+        "dietary_flags": dietary_dict,
+        "subcomponents": [str(x).strip() for x in (raw.get("subcomponents") or []) if str(x or "").strip()],
         "ingredient_groups": norm_groups,
-        "steps": norm_steps,
+        "method_steps": norm_steps,
+        "equipment": [str(e).strip().lower() for e in (raw.get("equipment") or []) if str(e or "").strip()][:12],
     }
 
     ok, reason = verify_omni_quantities(source_markdown, normalized)
@@ -288,8 +256,6 @@ def is_stitchable_ingredient_line(line: str) -> bool:
 
 
 def propose_span_stitch(card_markdown: str, raw_ocr_pages: list[str]) -> dict[str, Any] | None:
-    """Detect a dropped ingredient line in `raw_ocr_pages` adjacent to matched card lines
-    and return a verified insertion repair (`insert_after_line`, `lines_to_insert`)."""
     card_lines = (card_markdown or "").splitlines()
     if len(card_lines) < 4 or not raw_ocr_pages:
         return None
@@ -320,7 +286,6 @@ def propose_span_stitch(card_markdown: str, raw_ocr_pages: list[str]) -> dict[st
                 "summary": f"Restore dropped ingredient line: {bullet}",
             }
         if next_card_idx is not None:
-            # Place opening ingredient inside `## Ingredients` rather than stranding in headnote
             after_idx = max(0, next_card_idx - 1)
             if ing_header_idx is not None and after_idx < ing_header_idx:
                 after_idx = ing_header_idx

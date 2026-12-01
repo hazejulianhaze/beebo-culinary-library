@@ -21,4 +21,4 @@ Slow-baked navy beans sweetened with dark molasses and seasoned with dry mustard
 4. Pour seasoning mixture over beans and add enough more boiling water to cover completely.
 5. Cover the bean pot and bake 6 to 8 hours in a slow oven (250 F), uncovering during the final hour so the rind browns and crisps.
 
-#legume #pork #stew #bake #braise #dairy-free #gluten-free
+#stew #side-dish #legume #pork #braised-slow #baked-roasted #dairy-free #gluten-free

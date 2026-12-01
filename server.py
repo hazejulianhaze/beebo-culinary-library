@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Beebo: Culinary Library — Zero-Dependency Local Server (`http://localhost:8770`).
 
-Modeled on Beebo's Dial (`ThreadingHTTPServer` + tactile single-page hardware UI):
-  - Serves the Library, Reader, `< 1 ms` CPU Share Card, 3D Batch-Scale Drum,
-    5-Pass Cookbook Press, and Second Look repair console.
-  - Seeds the public-domain 1896 Fannie Farmer starter cookbook on first boot.
+Starts completely empty on a fresh install (never forces sample cards onto your shelf);
+includes an optional 1-click public-domain demo loader and 1-click book removal.
 """
 from __future__ import annotations
 
@@ -21,18 +19,19 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from engine.chef_client import detect_best_model, generate_json, list_ollama_models, unload_model
-from engine.pdf_guard import has_pymupdf, pdf_page_count, render_pdf_page_png
-from engine.prompts import build_second_look_judge_prompt, is_chef_gemma_model
+from engine.chef_client import chat_json, detect_best_model, list_ollama_models, unload_model
 from engine.library_db import (
     apply_second_look_repair,
+    delete_book_from_vault,
     draft_share_card_fast,
-    ensure_sample_vault,
     init_schema,
+    load_sample_book,
     rebuild_library_db,
     slugify,
     sweep_second_look,
 )
+from engine.pdf_guard import has_pymupdf, pdf_page_count, render_pdf_page_png
+from engine.prompts import build_second_look_judge_messages
 from ingest_book import ingest_book
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -43,7 +42,7 @@ VAULT_DIR = DATA_DIR / "vault"
 UPLOAD_DIR = DATA_DIR / "uploads"
 DB_PATH = DATA_DIR / "library.db"
 PORT = int(os.environ.get("BEEBO_LIBRARY_PORT", "8770"))
-MAX_UPLOAD_BYTES = 250 * 1024 * 1024  # 250 MB max cookbook upload
+MAX_UPLOAD_BYTES = 250 * 1024 * 1024
 
 INGEST_LOCK = threading.Lock()
 INGEST_STATE: dict[str, Any] = {
@@ -57,7 +56,8 @@ INGEST_STATE: dict[str, Any] = {
 
 
 def bootstrap_storage() -> None:
-    ensure_sample_vault(VAULT_DIR, SAMPLE_DIR)
+    """Ensure empty `data/vault` + initialized SQLite schema (zero forced dummy cards)."""
+    VAULT_DIR.mkdir(parents=True, exist_ok=True)
     if not DB_PATH.is_file():
         rebuild_library_db(VAULT_DIR, DB_PATH)
     if not (VAULT_DIR / "proofread.json").is_file():
@@ -76,12 +76,12 @@ def query_bootstrap() -> dict[str, Any]:
     try:
         books = [dict(r) for r in conn.execute("SELECT stem, title, recipe_count, omni_count FROM books ORDER BY title").fetchall()]
         rows = conn.execute(
-            "SELECT proteins_json, dish_forms_json, cook_styles_json, dietary_flags_json, cluster_name, is_favorite FROM recipes"
+            "SELECT dish_types_json, main_ingredients_json, cooking_styles_json, dietary_flags_json, cluster_name, is_favorite FROM recipes"
         ).fetchall()
         facets: dict[str, dict[str, int]] = {
-            "proteins": {},
-            "dish_forms": {},
-            "cook_styles": {},
+            "dish_type": {},
+            "main_ingredients": {},
+            "cooking_style": {},
             "dietary_flags": {},
         }
         clusters: dict[str, int] = {}
@@ -93,13 +93,13 @@ def query_bootstrap() -> dict[str, Any]:
             if cn:
                 clusters[cn] = clusters.get(cn, 0) + 1
             for col, bucket in (
-                ("proteins_json", "proteins"),
-                ("dish_forms_json", "dish_forms"),
-                ("cook_styles_json", "cook_styles"),
+                ("dish_types_json", "dish_type"),
+                ("main_ingredients_json", "main_ingredients"),
+                ("cooking_styles_json", "cooking_style"),
                 ("dietary_flags_json", "dietary_flags"),
             ):
                 for val in json.loads(r[col] or "[]"):
-                    if val and val != "none":
+                    if val:
                         facets[bucket][val] = facets[bucket].get(val, 0) + 1
     finally:
         conn.close()
@@ -121,6 +121,7 @@ def query_bootstrap() -> dict[str, Any]:
     models = list_ollama_models(timeout=1.2)
     return {
         "books": books,
+        "demo_available": SAMPLE_DIR.is_dir(),
         "total_recipes": sum(b["recipe_count"] for b in books),
         "total_omni": sum(b["omni_count"] for b in books),
         "favorites_count": fav_count,
@@ -327,7 +328,7 @@ def start_background_ingest(file_path: Path, book_title: str | None, model: str 
 
 class LibraryRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
-        return  # Keep terminal output quiet like Beebo's Dial
+        return
 
     def _send_json(self, payload: Any, status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -422,6 +423,21 @@ class LibraryRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         p = parsed.path
 
+        if p == "/api/demo/load":
+            copied = load_sample_book(VAULT_DIR, SAMPLE_DIR)
+            sweep_second_look(VAULT_DIR)
+            stats = rebuild_library_db(VAULT_DIR, DB_PATH)
+            return self._send_json({"ok": True, "books_loaded": copied, "stats": stats})
+
+        if p == "/api/book/delete":
+            body = self._read_json_body()
+            stem = str(body.get("book_stem") or "").strip()
+            ok = delete_book_from_vault(VAULT_DIR, stem)
+            if ok:
+                sweep_second_look(VAULT_DIR)
+                rebuild_library_db(VAULT_DIR, DB_PATH)
+            return self._send_json({"ok": ok})
+
         if p == "/api/favorite":
             body = self._read_json_body()
             key = str(body.get("card_key") or "").strip()
@@ -484,13 +500,12 @@ class LibraryRequestHandler(BaseHTTPRequestHandler):
                 try:
                     for f in (doc.get("books", {}).get(stem, {}).get("flags") or []):
                         if f.get("file") == fname and md_path.is_file():
-                            prompt = build_second_look_judge_prompt(
+                            sys_p, usr_p = build_second_look_judge_messages(
                                 md_path.read_text(encoding="utf-8"),
                                 f.get("checks") or [],
                                 f.get("ocr_excerpt") or "",
-                                compact=is_chef_gemma_model(model),
                             )
-                            res = generate_json(prompt, model=model) or {}
+                            res = chat_json(sys_p, usr_p, model=model) or {}
                             v = str(res.get("verdict") or "needs_fixing").lower()
                             if v not in ("fine", "needs_fixing"):
                                 v = "needs_fixing"

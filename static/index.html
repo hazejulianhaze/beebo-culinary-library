@@ -709,6 +709,7 @@
           <select id="bookSelect" class="select-field" aria-label="Filter by book">
             <option value="">All Cookbooks</option>
           </select>
+          <button type="button" class="btn-chip" id="deleteBookBtn" hidden title="Remove selected cookbook from library">Remove Book</button>
           <button type="button" class="btn-chip" id="favFilterBtn">★ Favorites</button>
           <button type="button" class="btn-chip" id="clearFiltersBtn">Reset</button>
         </div>
@@ -1201,6 +1202,7 @@
       cluster: '',
       fav: false,
       recipes: [],
+      totalLibraryRecipes: 0,
       activeRecipe: null,
       pdfPage: 1,
       pdfSpread: false,
@@ -1236,6 +1238,7 @@
       const res = await fetch('/api/bootstrap');
       const data = await res.json();
 
+      state.totalLibraryRecipes = data.total_recipes || 0;
       document.getElementById('libraryStatPill').textContent =
         `${data.total_recipes} recipes · ${data.total_omni} Omni`;
 
@@ -1243,7 +1246,9 @@
       const prevBook = bookSel.value;
       bookSel.innerHTML = '<option value="">All Cookbooks</option>' +
         data.books.map(b => `<option value="${escapeHtml(b.stem)}">${escapeHtml(b.title)} (${b.recipe_count})</option>`).join('');
-      bookSel.value = prevBook;
+      bookSel.value = data.books.some(b => b.stem === prevBook) ? prevBook : '';
+      state.book = bookSel.value;
+      document.getElementById('deleteBookBtn').hidden = !state.book;
 
       const slBadge = document.getElementById('slBadge');
       if (data.second_look.open > 0) {
@@ -1253,11 +1258,11 @@
         slBadge.hidden = true;
       }
 
-      // Facets
+      // Facets (57-tag V3.2 bank)
       const topTags = [
-        ...(data.facets.proteins || []).slice(0, 5),
-        ...(data.facets.dish_forms || []).slice(0, 7),
-        ...(data.facets.cook_styles || []).slice(0, 5),
+        ...(data.facets.dish_type || []).slice(0, 7),
+        ...(data.facets.main_ingredients || []).slice(0, 6),
+        ...(data.facets.cooking_style || []).slice(0, 5),
         ...(data.facets.dietary_flags || []).slice(0, 3)
       ];
       const seenT = new Set();
@@ -1314,7 +1319,22 @@
 
       const grid = document.getElementById('recipeGrid');
       if (!state.recipes.length) {
-        grid.innerHTML = '<div class="panel" style="grid-column:1/-1;text-align:center;color:var(--text-muted)">No recipes matched those filters.</div>';
+        if (state.totalLibraryRecipes === 0) {
+          grid.innerHTML = `
+            <div class="panel" style="grid-column:1/-1;text-align:center;padding:34px 20px">
+              <div style="font-family:var(--font-dial);font-size:1.35rem;font-weight:700;color:var(--text)">Your Culinary Library Is Empty</div>
+              <p style="font-size:0.88rem;color:var(--text-muted);max-width:520px;margin:8px auto 18px;line-height:1.5">
+                Start completely clean by dropping your own PDF or EPUB cookbook onto the Press, or load the optional 1896 public-domain demo book to test-drive the PDF reader and 3D scale drum (removable in one click).
+              </p>
+              <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">
+                <button type="button" class="btn-chip btn-primary" id="emptyGoPressBtn">Open Press (Add Cookbook)</button>
+                <button type="button" class="btn-chip" id="emptyLoadDemoBtn">Load Optional 1896 Demo Book</button>
+              </div>
+            </div>
+          `;
+        } else {
+          grid.innerHTML = '<div class="panel" style="grid-column:1/-1;text-align:center;color:var(--text-muted)">No recipes matched those filters.</div>';
+        }
         return;
       }
       grid.innerHTML = state.recipes.map(r => {
@@ -1553,7 +1573,24 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => { state.q = e.target.value.trim(); loadRecipes(); }, 160);
     });
-    document.getElementById('bookSelect').addEventListener('change', (e) => { state.book = e.target.value; loadRecipes(); });
+    document.getElementById('bookSelect').addEventListener('change', (e) => {
+      state.book = e.target.value;
+      document.getElementById('deleteBookBtn').hidden = !state.book;
+      loadRecipes();
+    });
+    document.getElementById('deleteBookBtn').addEventListener('click', async () => {
+      if (!state.book) return;
+      await fetch('/api/book/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ book_stem: state.book })
+      });
+      state.book = '';
+      document.getElementById('bookSelect').value = '';
+      document.getElementById('deleteBookBtn').hidden = true;
+      await loadBootstrap();
+      await loadRecipes();
+    });
     document.getElementById('favFilterBtn').addEventListener('click', (e) => {
       state.fav = !state.fav;
       e.currentTarget.classList.toggle('active', state.fav);
@@ -1581,6 +1618,16 @@
     });
 
     document.getElementById('recipeGrid').addEventListener('click', async (e) => {
+      if (e.target.closest('#emptyGoPressBtn')) {
+        document.querySelector('.topbar-nav [data-view="press"]').click();
+        return;
+      }
+      if (e.target.closest('#emptyLoadDemoBtn')) {
+        await fetch('/api/demo/load', { method: 'POST' });
+        await loadBootstrap();
+        await loadRecipes();
+        return;
+      }
       const favBtn = e.target.closest('[data-fav]');
       if (favBtn) {
         e.stopPropagation();
