@@ -26,6 +26,7 @@ from engine.guardrails import (
     verify_omni_quantities,
 )
 from engine.prompts import ALL_VALID_TAGS, COOKING_STYLES, DISH_TYPES, MAIN_INGREDIENTS
+from engine.pdf_guard import extract_two_column_pdf_page, has_pymupdf
 from ingest_book import ingest_book
 
 
@@ -252,6 +253,25 @@ def test_empty_boot_demo_set_aside_and_delete(tmp_path: Path, monkeypatch: pytes
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_extract_two_column_pdf_page(tmp_path: Path):
+    if not has_pymupdf():
+        pytest.skip("PyMuPDF not installed")
+    import pymupdf
+    pdf_p = tmp_path / "two_col.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=400)
+    page.insert_text((40, 60), "Left Recipe\n1 cup flour")
+    page.insert_text((340, 60), "Right Recipe\n2 cups sugar")
+    doc.save(str(pdf_p))
+    doc.close()
+
+    res = extract_two_column_pdf_page(pdf_p, 1)
+    assert res is not None
+    left_txt, right_txt = res
+    assert "Left Recipe" in left_txt and "Right Recipe" not in left_txt
+    assert "Right Recipe" in right_txt and "Left Recipe" not in right_txt
 
 
 def test_zero_personal_or_private_path_leaks():

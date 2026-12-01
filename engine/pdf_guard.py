@@ -57,6 +57,24 @@ def pdf_page_count(pdf_path: Path) -> int:
         doc.close()
 
 
+def extract_two_column_pdf_page(pdf_path: Path, page_num: int) -> tuple[str, str] | None:
+    """Extract `(left_column_text, right_column_text)` from a two-column PDF page
+    using geometric PyMuPDF clip rectangles (`0..0.52*W` and `0.48*W..W`)."""
+    if pymupdf is None or not pdf_path.is_file():
+        return None
+    doc = pymupdf.open(str(pdf_path))
+    try:
+        if page_num < 1 or page_num > len(doc):
+            return None
+        page = doc[page_num - 1]
+        r = page.rect
+        left_txt = clean_ocr_text(page.get_text("text", clip=pymupdf.Rect(0, 0, r.width * 0.52, r.height)) or "")
+        right_txt = clean_ocr_text(page.get_text("text", clip=pymupdf.Rect(r.width * 0.48, 0, r.width, r.height)) or "")
+        return left_txt, right_txt
+    finally:
+        doc.close()
+
+
 def page_ink_ratio(page: Any, dpi: int = 42, body_only: bool = True) -> float:
     """Return fraction of dark (<242) pixels in rendered page body (7% top/bottom trimmed)."""
     pix = page.get_pixmap(dpi=dpi, colorspace=pymupdf.csGRAY)
