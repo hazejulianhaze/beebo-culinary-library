@@ -61,7 +61,7 @@ tags:
 
 # Chef Gemma V3.2 (GGUF)
 
-Fine-tuned **Gemma 4 26B-A4B Mixture-of-Experts** culinary model (`Q4_K_S`, ~14 GB VRAM) built for **Beebo: Culinary Library**.
+Fine-tuned **Gemma 4 26B-A4B Mixture-of-Experts** culinary model (`Q4_K_S`, ~14 GB VRAM) built for **[Beebo: Culinary Library](https://github.com/hazejulianhaze/beebo-culinary-library)**.
 
 Trained for deterministic local cookbook processing:
 - Overlapping multi-page recipe window segmentation (`[TASK: SEGMENT_WINDOW]`)

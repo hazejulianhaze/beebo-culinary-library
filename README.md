@@ -44,11 +44,15 @@ pip install -r requirements-optional.txt
 
 ## Installing `Chef Gemma V3.2` (or 8 GB Fallback)
 
-GitHub caps individual Git files at 100 MB, so the `14 GB` `Chef Gemma V3.2` GGUF weights live on Hugging Face (pulled natively by Ollama in one command):
+GitHub caps individual Git files at 100 MB, so the `14 GB` [`Chef Gemma V3.2` GGUF weights live on Hugging Face](https://huggingface.co/hazejulianhaze/chef-gemma-v3.2-GGUF) (pulled natively by Ollama in one command):
 
 ```bash
-# 16 GB VRAM tier — pulls Chef Gemma V3.2 (~14 GB GGUF, Gemma 4 26B-A4B MoE fine-tune)
+# 16 GB VRAM tier — pulls hf.co/hazejulianhaze/chef-gemma-v3.2-GGUF and tags chef-gemma:latest
 ./scripts/install_chef_gemma.sh
+
+# Or pull directly via Ollama:
+ollama pull hf.co/hazejulianhaze/chef-gemma-v3.2-GGUF
+ollama cp hf.co/hazejulianhaze/chef-gemma-v3.2-GGUF chef-gemma:latest
 
 # 8 GB VRAM tier — pulls stock gemma4:12b fallback (uses full JSON prompts automatically)
 ./scripts/install_chef_gemma.sh --lite
