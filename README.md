@@ -12,10 +12,10 @@ Drop DRM-free `.pdf` or `.epub` cookbooks onto the 5-pass Press to build a searc
 
 - **5-Pass Local Ingest ("AI Proposes, Deterministic Code Verifies")**
   1. **Pre-Flight & Ink Gate**: Converts EPUBs safely (stripping white-on-white CSS and font locks) and pixel-checks rendered pages so blank renders never slip through silently.
-  2. **OCR & Text Cleanup**: Repairs ligature drops (`fi`/`fl`) and split scan fractions (`1 / 2` -> `1/2`).
-  3. **Windowed Segmentation & 3-Checklist Tagging**: Maps multi-page recipe boundaries and tags dishes across **protein**, **dish form**, **cook style**, and **dietary flags**, backed by deterministic culinary guardrails (tea isn't soup; pizza sauce isn't bread; vegan recipes never keep meat tags).
+  2. **OCR & Text Cleanup**: Repairs ligature drops (`fi`/`fl`), split scan fractions (`1 / 2` -> `1/2`), metric-paired corrupted OCR fraction symbols (`14g (% oz)` -> `14g (1/2 oz)`), and repeated OCR stutters.
+  3. **Windowed Segmentation & 3-Checklist Tagging**: Maps multi-page recipe boundaries (automatically trimming visually blank pages) and tags dishes across **protein**, **dish form**, **cook style**, and **dietary flags**, backed by deterministic culinary guardrails (tea isn't soup; pizza sauce isn't bread; spiralized vegetable "spaghetti" isn't grain pasta; vegan recipes never keep meat tags).
   4. **14-Key Omni Compilation + Quantity Guard**: Compiles structured ingredient groups, steps, times, yield, headnote, and equipment, rejecting any output where a number drifts from the source text.
-  5. **Second Look Queue & `0 MB` Idle VRAM**: Flags dropped boundary lines with 1-click source-verified repairs, indexes SQLite FTS5 + canonical Dish Families, and immediately unloads Ollama back to `0 MB` VRAM.
+  5. **Second Look Auto-Polish, Reversible Set-Aside Shelf, & `0 MB` Idle VRAM**: Applies verified boundary/fraction repairs with an undo journal, distinguishes sibling variations from duplicate bodies, lets you set non-recipe pages aside reversibly without deleting files, indexes SQLite FTS5 + canonical Dish Families, and immediately unloads Ollama back to `0 MB` VRAM.
 - **Tactile Hardware UI (Zero npm / Zero Build Step)**
   - **3D Mechanical Batch-Scale Drum (`0.5×` to `4×`)**: Flick or scroll the cylindrical wheel inside any recipe to scale quantities into clean culinary fractions (`1/4`, `1/3`, `1/2`, `3/4`, `1 1/2`).
   - **3D Dinner Spin Reel**: Spin through matching dishes on your shelf when deciding what to cook.

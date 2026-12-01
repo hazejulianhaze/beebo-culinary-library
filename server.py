@@ -25,8 +25,10 @@ from engine.library_db import (
     delete_book_from_vault,
     draft_share_card_fast,
     init_schema,
+    load_hidden_cards,
     load_sample_book,
     rebuild_library_db,
+    set_card_aside,
     slugify,
     sweep_second_look,
 )
@@ -409,13 +411,14 @@ class LibraryRequestHandler(BaseHTTPRequestHandler):
             if not sl_path.is_file():
                 sweep_second_look(VAULT_DIR)
             doc = json.loads(sl_path.read_text(encoding="utf-8"))
+            hidden = sorted(load_hidden_cards(VAULT_DIR))
             items = [
                 f
                 for b in (doc.get("books") or {}).values()
                 for f in (b.get("flags") or [])
-                if not f.get("dismissed")
+                if not f.get("dismissed") and f.get("card_key") not in hidden
             ]
-            return self._send_json({"swept_at": doc.get("swept_at"), "items": items})
+            return self._send_json({"swept_at": doc.get("swept_at"), "items": items, "set_aside": hidden})
 
         self.send_error(HTTPStatus.NOT_FOUND)
 
@@ -488,8 +491,16 @@ class LibraryRequestHandler(BaseHTTPRequestHandler):
                 for f in (doc.get("books", {}).get(stem, {}).get("flags") or []):
                     if f.get("file") == fname:
                         f["dismissed"] = True
+                        f["resolved_via"] = "dismissed_by_user"
                 sl_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
                 return self._send_json({"ok": True})
+
+            if act in ("set_aside", "restore_set_aside"):
+                ok = set_card_aside(VAULT_DIR, card_key, hidden=(act == "set_aside"))
+                if ok:
+                    sweep_second_look(VAULT_DIR)
+                    rebuild_library_db(VAULT_DIR, DB_PATH)
+                return self._send_json({"ok": ok})
 
             if act == "judge_llm":
                 sl_path = VAULT_DIR / "proofread.json"
@@ -511,7 +522,10 @@ class LibraryRequestHandler(BaseHTTPRequestHandler):
                                 v = "needs_fixing"
                             f["judge_verdict"] = v
                             f["judge_reason"] = str(res.get("reason") or "")
-                            verdict_out = {"verdict": v, "reason": f["judge_reason"]}
+                            if v == "fine":
+                                f["dismissed"] = True
+                                f["resolved_via"] = "chef_gemma_fine"
+                            verdict_out = {"verdict": v, "reason": f["judge_reason"], "dismissed": v == "fine"}
                     sl_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
                 finally:
                     unload_model(model)

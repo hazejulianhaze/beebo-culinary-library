@@ -5,15 +5,23 @@ import threading
 import urllib.request
 from pathlib import Path
 
+import sys
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from engine.guardrails import (
     apply_stitch_repair,
     apply_title_taxonomy_guardrails,
+    are_distinct_sibling_variations,
     clean_ocr_text,
+    detect_duplicate_bodies,
     propose_span_stitch,
+    repair_corrupted_fractions,
+    scan_corrupted_fractions,
+    trim_blank_pages_from_markdown,
     validate_and_normalize_omni,
     verify_omni_quantities,
 )
@@ -28,9 +36,17 @@ def test_canonical_57_tag_bank():
     assert len(ALL_VALID_TAGS) == 57
 
 
-def test_clean_ocr_and_quantity_guard():
-    cleaned = clean_ocr_text("1 / 2 cup \ufb02our and \ufb01ne salt (cid:12)")
+def test_clean_ocr_fractions_stutters_and_quantity_guard():
+    cleaned = clean_ocr_text("1 / 2 cup \ufb02our and \ufb01ne salt (cid:12) _____ _____ _____")
     assert cleaned == "1/2 cup flour and fine salt"
+
+    repaired_metric = repair_corrupted_fractions("Yeast 14g (% oz)\nBittersweet chocolate (70% cocoa)")
+    assert "(1/2 oz)" in repaired_metric
+    assert "70% cocoa" in repaired_metric
+    assert scan_corrupted_fractions(repaired_metric) == []
+
+    flagged = scan_corrupted_fractions("Cut dough into squares % inch thick.")
+    assert len(flagged) == 1 and flagged[0]["unit"] == "inch"
 
     src_md = "# Biscuits\n\n## Ingredients\n\n- 2 cups flour\n- 1/2 teaspoon salt\n- 1 1/2 cups milk\n\n## Method\n\n1. Mix and bake 12 minutes."
     good_omni = {
@@ -57,10 +73,21 @@ def test_title_taxonomy_guardrails():
     assert "soup" not in chai["dish_type"]
 
     sauce = apply_title_taxonomy_guardrails({"dish_type": ["bread", "pizza-flatbread"]}, "Quick Neapolitan Pizza Sauce")
-    assert chai and sauce["dish_type"] == ["sauce-gravy"]
+    assert sauce["dish_type"] == ["sauce-gravy"]
 
     eclair = apply_title_taxonomy_guardrails({"dish_type": ["cake"]}, "Chocolate Éclair")
     assert "pastry-tart" in eclair["dish_type"] and "cake" not in eclair["dish_type"]
+
+    curry_pie = apply_title_taxonomy_guardrails({"dish_type": ["curry"], "main_ingredients": ["poultry"]}, "Red Curry Chicken & Vegetable Pies")
+    assert "pastry-tart" in curry_pie["dish_type"] and "curry" not in curry_pie["dish_type"]
+
+    courgette = apply_title_taxonomy_guardrails({"dish_type": ["pasta-noodle"], "main_ingredients": ["grain-starch"]}, "Courgette 'Spaghetti' with Tomato Sauce")
+    assert "pasta-noodle" not in courgette["dish_type"]
+    assert "vegetable" in courgette["main_ingredients"]
+
+    sorbet = apply_title_taxonomy_guardrails({"dish_type": ["dessert"], "main_ingredients": ["vegetable"]}, "Heirloom Tomato Sorbet")
+    assert "frozen-dessert" in sorbet["dish_type"]
+    assert "fruit" in sorbet["main_ingredients"] and "vegetable" not in sorbet["main_ingredients"]
 
     vegan_chili = apply_title_taxonomy_guardrails(
         {"main_ingredients": ["beef"], "dish_type": ["stew"]},
@@ -69,22 +96,64 @@ def test_title_taxonomy_guardrails():
     assert vegan_chili["main_ingredients"] == ["legume"]
 
 
-def test_opening_and_mid_span_stitch():
+def test_opening_and_mid_span_stitch_and_blank_trim():
     card_md = (
-        "# Herb Omelet\n\nPages: 5\n\n"
+        "# Herb Omelet\n\nPages: 4-5\n\n"
         "## Ingredients\n\n"
         "- 1 tablespoon butter\n"
         "- 1 pinch salt\n\n"
         "## Method\n\n1. Beat and cook.\n"
     )
+    trimmed_md, kept = trim_blank_pages_from_markdown(card_md, [4, 5], {4})
+    assert kept == [5]
+    assert "Pages: 5" in trimmed_md
+
     raw_ocr = ["Herb Omelet\n3 large eggs\n1 tablespoon butter\n1 pinch salt\nBeat and cook."]
-    rep = propose_span_stitch(card_md, raw_ocr)
+    rep = propose_span_stitch(trimmed_md, raw_ocr)
     assert rep is not None
-    repaired = apply_stitch_repair(card_md, rep)
+    repaired = apply_stitch_repair(trimmed_md, rep)
     assert "## Ingredients\n- 3 large eggs" in repaired or "## Ingredients\n\n- 3 large eggs" in repaired
 
 
-def test_empty_boot_optional_demo_and_one_click_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_sibling_variations_exempt_from_duplicate_body():
+    shared_steps = (
+        "Whisk the base custard gently over simmering water until thickened and glossy.\n"
+        "Strain through a fine-mesh sieve into a chilled bowl set over an ice bath.\n"
+        "Cover the surface directly with parchment and chill thoroughly for four hours.\n"
+        "Churn in an ice cream maker according to manufacturer instructions until firm.\n"
+        "Transfer to a lidded container and ripen in the freezer for two hours before serving.\n"
+    )
+    vanilla = {
+        "filename": "010-vanilla-bean-gelato.md",
+        "page": 10,
+        "title": "Vanilla Bean Gelato",
+        "content": (
+            "# Vanilla Bean Gelato\n\n"
+            "- 2 cups whole milk\n- 1 cup heavy cream\n- 1 vanilla bean, split\n- 2 teaspoons vanilla extract\n\n"
+            + shared_steps
+            + "Scrape the vanilla pod seeds cleanly into the warm milk infusion.\n"
+        ),
+    }
+    pistachio = {
+        "filename": "011-roasted-pistachio-gelato.md",
+        "page": 11,
+        "title": "Roasted Pistachio Gelato",
+        "content": (
+            "# Roasted Pistachio Gelato\n\n"
+            "- 2 cups whole milk\n- 1 cup heavy cream\n- 3/4 cup roasted unsalted pistachios\n- 1/2 teaspoon almond extract\n\n"
+            + shared_steps
+            + "Blend the warm milk with roasted pistachios until completely smooth.\n"
+        ),
+    }
+    assert are_distinct_sibling_variations(vanilla, pistachio) is True
+    assert detect_duplicate_bodies([vanilla, pistachio]) == {}
+
+    exact_clone = dict(vanilla, filename="012-vanilla-bean-gelato-copy.md", page=12)
+    dups = detect_duplicate_bodies([vanilla, exact_clone])
+    assert "010-vanilla-bean-gelato.md" in dups and "012-vanilla-bean-gelato-copy.md" in dups
+
+
+def test_empty_boot_demo_set_aside_and_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     data_dir = tmp_path / "data"
     monkeypatch.setenv("BEEBO_LIBRARY_DATA", str(data_dir))
 
@@ -115,8 +184,32 @@ def test_empty_boot_optional_demo_and_one_click_delete(tmp_path: Path, monkeypat
         with urllib.request.urlopen(f"{base}/api/recipes?q=chowder", timeout=5) as r:
             found = json.loads(r.read().decode("utf-8"))["recipes"]
         assert len(found) == 1
+        chowder_key = found[0]["card_key"]
 
-        with urllib.request.urlopen(f"{base}/api/recipe?key={found[0]['card_key']}", timeout=5) as r:
+        # 3. Reversible Set-Aside hides card without deleting `.md` on disk, then restores cleanly
+        req_hide = urllib.request.Request(
+            f"{base}/api/second-look/action",
+            data=json.dumps({"action": "set_aside", "card_key": chowder_key}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_hide, timeout=5) as r:
+            assert json.loads(r.read().decode("utf-8"))["ok"] is True
+        with urllib.request.urlopen(f"{base}/api/bootstrap", timeout=5) as r:
+            assert json.loads(r.read().decode("utf-8"))["total_recipes"] == 4
+
+        req_unhide = urllib.request.Request(
+            f"{base}/api/second-look/action",
+            data=json.dumps({"action": "restore_set_aside", "card_key": chowder_key}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_unhide, timeout=5) as r:
+            assert json.loads(r.read().decode("utf-8"))["ok"] is True
+        with urllib.request.urlopen(f"{base}/api/bootstrap", timeout=5) as r:
+            assert json.loads(r.read().decode("utf-8"))["total_recipes"] == 5
+
+        with urllib.request.urlopen(f"{base}/api/recipe?key={chowder_key}", timeout=5) as r:
             detail = json.loads(r.read().decode("utf-8"))
         assert detail["has_pdf"] is True
         assert detail["share_card"]["drafted_by"] == "omni_fast_cpu"
@@ -127,7 +220,7 @@ def test_empty_boot_optional_demo_and_one_click_delete(tmp_path: Path, monkeypat
             assert r.headers.get("Content-Type") == "image/png"
             assert png.startswith(b"\x89PNG")
 
-        # 3. One-click book delete returns shelf back to 0 recipes
+        # 4. One-click book delete returns shelf back to 0 recipes
         req_del = urllib.request.Request(
             f"{base}/api/book/delete",
             data=json.dumps({"book_stem": "boston-cooking-school-1896"}).encode("utf-8"),
@@ -141,7 +234,7 @@ def test_empty_boot_optional_demo_and_one_click_delete(tmp_path: Path, monkeypat
             boot_after = json.loads(r.read().decode("utf-8"))
         assert boot_after["total_recipes"] == 0
 
-        # 4. Offline heuristic ingest of a plain Markdown recipe file
+        # 5. Offline heuristic ingest of a plain Markdown recipe file
         sample_ms = tmp_path / "skillet-cornbread.md"
         sample_ms.write_text(
             "# Skillet Cornbread\n\n1 cup cornmeal\n1 cup flour\n1 cup buttermilk\n2 tablespoons melted butter\n\nWhisk together and bake 22 minutes in a hot cast-iron skillet.\n",

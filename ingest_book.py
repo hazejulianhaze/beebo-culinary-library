@@ -12,8 +12,10 @@ from typing import Any, Callable
 
 from engine.chef_client import chat_json, detect_best_model, unload_model
 from engine.guardrails import (
+    apply_stitch_repair,
     apply_title_taxonomy_guardrails,
     clean_ocr_text,
+    trim_blank_pages_from_markdown,
     validate_and_normalize_omni,
 )
 from engine.library_db import rebuild_library_db, slugify, sweep_second_look
@@ -21,6 +23,7 @@ from engine.pdf_guard import convert_epub_to_safe_pdf, extract_pdf_pages_and_aud
 from engine.prompts import (
     build_categorize_batch_messages,
     build_omni_card_messages,
+    build_second_look_judge_messages,
     build_segment_window_messages,
 )
 
@@ -127,20 +130,23 @@ def ingest_book(
         _emit(1, "Pass 1/5 — Pre-Flight & OCR", f"Reading {src.name} and checking visual ink...")
         ext = src.suffix.lower()
         blank_pages: list[int] = []
+        visually_blank: set[int] = set()
         pages: list[tuple[int, str]] = []
 
         if ext == ".epub":
             pdf_target = book_dir / f"{stem}.pdf"
             convert_epub_to_safe_pdf(src, pdf_target)
-            ink_res = extract_pdf_pages_and_audit_ink(pdf_target)
+            ink_res = extract_pdf_pages_and_audit_ink(pdf_target, work_dir=work_dir)
             blank_pages = ink_res["blank_text_pages"]
+            visually_blank = set(ink_res.get("visually_blank_pages") or [])
             pages = [(p["page"], p["text"]) for p in ink_res["pages"]]
         elif ext == ".pdf":
             pdf_target = book_dir / f"{stem}.pdf"
             if src.resolve() != pdf_target.resolve():
                 shutil.copy2(src, pdf_target)
-            ink_res = extract_pdf_pages_and_audit_ink(pdf_target)
+            ink_res = extract_pdf_pages_and_audit_ink(pdf_target, work_dir=work_dir)
             blank_pages = ink_res["blank_text_pages"]
+            visually_blank = set(ink_res.get("visually_blank_pages") or [])
             pages = [(p["page"], p["text"]) for p in ink_res["pages"]]
         else:
             raw_txt = clean_ocr_text(src.read_text(encoding="utf-8", errors="replace"))
@@ -178,14 +184,16 @@ def ingest_book(
         assembled: list[dict[str, Any]] = []
         for idx, sp_info in enumerate(spans, 1):
             sp, ep = sp_info["start_page"], sp_info["end_page"]
-            body_txt = "\n\n".join(page_map.get(p, "") for p in range(sp, ep + 1)).strip()
+            span_pages = [p for p in range(sp, ep + 1) if p not in visually_blank] or [sp]
+            body_txt = "\n\n".join(page_map.get(p, "") for p in span_pages).strip()
             if not body_txt:
                 continue
             assembled.append({
                 "id": f"{idx:03d}",
                 "title": sp_info["title"],
-                "start_page": sp,
-                "end_page": ep,
+                "start_page": span_pages[0],
+                "end_page": span_pages[-1],
+                "pages": span_pages,
                 "body": body_txt,
             })
 
@@ -211,6 +219,8 @@ def ingest_book(
             ]))
             fname = f"{rec['start_page']:03d}-{slugify(clean_t)}.md"
             md_text = _format_markdown_card(clean_t, rec["body"], rec["start_page"], rec["end_page"], flat_tags)
+            if visually_blank:
+                md_text, _ = trim_blank_pages_from_markdown(md_text, rec["pages"], visually_blank)
             (rec_dir / fname).write_text(md_text, encoding="utf-8")
             written_cards.append((fname, clean_t, md_text))
 
@@ -241,14 +251,61 @@ def ingest_book(
                 "book_title": btitle,
                 "page_count": len(pages),
                 "blank_text_pages": blank_pages,
+                "visually_blank_pages": sorted(visually_blank),
                 "recipes_emitted": len(written_cards),
                 "omni_compiled": len(omni_cards),
             }, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
 
-        _emit(5, "Pass 5/5 — Audit & Library Sync", "Running Second Look sweep, syncing FTS5 & dish clusters, and unloading VRAM...")
-        sweep_second_look(vault_dir)
+        _emit(5, "Pass 5/5 — Second Look Auto-Polish & Library Sync", "Applying verified Second Look repairs, syncing FTS5, and unloading VRAM...")
+        sl_doc = sweep_second_look(vault_dir)
+        auto_repairs = 0
+        book_flags = (sl_doc.get("books", {}).get(stem, {}).get("flags") or [])
+        for f in book_flags:
+            sr = f.get("synthesized_repair")
+            md_p = rec_dir / str(f.get("file") or "")
+            if isinstance(sr, dict) and md_p.is_file():
+                orig_t = md_p.read_text(encoding="utf-8")
+                fixed_t = apply_stitch_repair(orig_t, sr)
+                if fixed_t != orig_t:
+                    md_p.write_text(fixed_t, encoding="utf-8")
+                    auto_repairs += 1
+
+        if auto_repairs:
+            sl_doc = sweep_second_look(vault_dir)
+            book_flags = (sl_doc.get("books", {}).get(stem, {}).get("flags") or [])
+
+        # When running with Ollama enabled, judge any remaining open flags on this newly ingested book and auto-retire confirmed false positives
+        if use_llm and active_model and book_flags:
+            dirty_sl = False
+            for f in book_flags:
+                if f.get("dismissed"):
+                    continue
+                md_p = rec_dir / str(f.get("file") or "")
+                if not md_p.is_file():
+                    continue
+                sys_p, usr_p = build_second_look_judge_messages(
+                    md_p.read_text(encoding="utf-8"),
+                    f.get("checks") or [],
+                    f.get("ocr_excerpt") or "",
+                )
+                jres = chat_json(sys_p, usr_p, model=active_model) or {}
+                verdict = str(jres.get("verdict") or "needs_fixing").lower()
+                if verdict not in ("fine", "needs_fixing"):
+                    verdict = "needs_fixing"
+                f["judge_verdict"] = verdict
+                f["judge_reason"] = str(jres.get("reason") or "")
+                if verdict == "fine":
+                    f["dismissed"] = True
+                    f["resolved_via"] = "chef_gemma_fine"
+                dirty_sl = True
+            if dirty_sl:
+                (vault_dir / "proofread.json").write_text(
+                    json.dumps(sl_doc, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+
         sync_stats = rebuild_library_db(vault_dir, db_path)
         return {
             "book_stem": stem,
@@ -256,6 +313,7 @@ def ingest_book(
             "pages_read": len(pages),
             "cards_emitted": len(written_cards),
             "omni_compiled": len(omni_cards),
+            "auto_repairs_applied": auto_repairs,
             "blank_text_pages": blank_pages,
             "model_used": active_model or "offline-heuristic",
             "library_totals": sync_stats,
@@ -278,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         book_title=args.title,
         model=args.model,
         use_llm=not args.offline,
-        progress_cb=lambda _step, phase, msg: print(f"[{phase}] {msg}", flush=True),
+        progress_cb=lambda s, p, d: print(f"[{s}/5] {p} — {d}", flush=True),
     )
     print(json.dumps(res, indent=2))
     return 0

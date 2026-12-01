@@ -1,4 +1,5 @@
-"""Deterministic guardrails for the V3.2 57-Tag Bank and 14-Key Omni Contract."""
+"""Deterministic guardrails for the V3.2 57-Tag Bank, 14-Key Omni Contract,
+OCR fraction/stutter cleanup, blank-span trimming, and Second Look synthesis."""
 from __future__ import annotations
 
 import re
@@ -17,12 +18,126 @@ LIGATURE_MAP = {
 
 _GARBLED_SPACE_FRAC_RE = re.compile(r"\b([1-7])\s*/\s*([2348])\b")
 _CID_TAG_RE = re.compile(r"\(cid:\d+\)")
+_LATEX_PCT_RE = re.compile(r"\\\(\s*\\%\s*\\\)|\\%")
+_UNDERSCORE_STUTTER_RE = re.compile(r"(?:_+\s*){3,}")
+_TOKEN_STUTTER_RE = re.compile(r"\b(\S{1,6})(?:\s+\1){4,}\b")
 _QTY_TOKEN_RE = re.compile(r"\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?")
 _ING_LINE_RE = re.compile(
     r"^\s*(?:[-*•]\s*)?(?:\d+(?:\s+\d+/\d+|/\d+|\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞]|"
     r"a\s+pinch|pinch\s+of|kosher\s+salt|sea\s+salt|salt\s+and|freshly\s+ground)\b",
     re.I,
 )
+_CULINARY_PCT_OK_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*%\s*(?:cocoa|cacao|protein|hydration|fat|milkfat|butterfat|brine|alcohol|abv|moisture|yield)\b",
+    re.I,
+)
+_CORRUPTED_PCT_UNIT_RE = re.compile(
+    r"(?<!\d)(\d*\s*%[*.\-4s]?|\d+‰)\s*(?:-\s*)?"
+    r"(cups?|tablespoons?|tbsp|teaspoons?|tsp|ounces?|oz|pounds?|lbs?|inch|inches)\b",
+    re.I,
+)
+_COMMON_IMP_FRACS = (
+    (0.125, "1/8"),
+    (0.25, "1/4"),
+    (1.0 / 3.0, "1/3"),
+    (0.375, "3/8"),
+    (0.5, "1/2"),
+    (0.625, "5/8"),
+    (2.0 / 3.0, "2/3"),
+    (0.75, "3/4"),
+    (0.875, "7/8"),
+)
+
+
+def _nearest_culinary_fraction(val: float, max_err: float = 0.09) -> str | None:
+    if val <= 0:
+        return None
+    whole = int(val)
+    rem = val - whole
+    if rem < 0.06 and whole >= 1:
+        return str(whole)
+    best_f = None
+    best_d = max_err
+    for f_val, f_str in _COMMON_IMP_FRACS:
+        d = abs(rem - f_val)
+        if d <= best_d:
+            best_d = d
+            best_f = f_str
+    if best_f is None:
+        return None
+    return f"{whole} {best_f}" if whole >= 1 else best_f
+
+
+def repair_corrupted_fractions(text: str) -> str:
+    """ deterministically repair metric-paired '%' OCR fraction glyphs where metric arbitrates."""
+    if not text or ("%" not in text and "‰" not in text):
+        return text
+    out_lines: list[str] = []
+    for raw_ln in text.splitlines():
+        ln = _LATEX_PCT_RE.sub("%", raw_ln)
+        if _CULINARY_PCT_OK_RE.search(ln):
+            out_lines.append(ln)
+            continue
+
+        # 1. Metric grams paired with (% oz) or (N % oz), e.g. `12g (% oz)` or `250 grams (8 % oz)`
+        m_g_oz = re.search(r"\b(\d+(?:\.\d+)?)\s*(?:g|grams?)\s*\(\s*(\d*)\s*%\s*oz\s*\)", ln, re.I)
+        if m_g_oz:
+            grams = float(m_g_oz.group(1))
+            oz_total = grams / 28.3495
+            frac_s = _nearest_culinary_fraction(oz_total, max_err=0.11)
+            if frac_s:
+                ln = re.sub(r"\(\s*\d*\s*%\s*oz\s*\)", f"({frac_s} oz)", ln, count=1, flags=re.I)
+
+        # 2. Metric cm paired with `N%-inch (M-cm)` -> e.g. `11%-inch (30-cm)` -> `11 3/4-inch (30-cm)`
+        m_cm_in = re.search(r"\b(\d*)\s*%-(inch(?:es)?)\s*\(\s*(\d+(?:\.\d+)?)\s*-?\s*cm\s*\)", ln, re.I)
+        if m_cm_in:
+            cm_val = float(m_cm_in.group(3))
+            in_str = _nearest_culinary_fraction(cm_val / 2.54, max_err=0.12)
+            if in_str:
+                ln = re.sub(r"\b\d*\s*%-(inch(?:es)?)", rf"{in_str}-\1", ln, count=1, flags=re.I)
+
+        # 3. Metric ml / g paired with `% cup` for standard baking liquids/yolks/whites (240 ml = 1 cup, ~200-240 g = 1 cup)
+        m_ml_cup = re.search(r"\b(\d+(?:\.\d+)?)\s*ml\b.*?%\s*cups?\b|%\s*cups?\s*\(\s*(\d+(?:\.\d+)?)\s*ml\s*\)", ln, re.I)
+        if m_ml_cup:
+            ml_val = float(m_ml_cup.group(1) or m_ml_cup.group(2))
+            cup_str = _nearest_culinary_fraction(ml_val / 240.0, max_err=0.09)
+            if cup_str:
+                ln = re.sub(r"\d*\s*%\s*(cups?\b)", rf"{cup_str} \1", ln, count=1, flags=re.I)
+
+        out_lines.append(ln)
+    return "\n".join(out_lines)
+
+
+def scan_corrupted_fractions(text: str) -> list[dict[str, Any]]:
+    """Detect remaining corrupted '%' fraction symbols before culinary units."""
+    findings: list[dict[str, Any]] = []
+    for idx, raw_ln in enumerate((text or "").splitlines(), 1):
+        ln = _LATEX_PCT_RE.sub("%", raw_ln)
+        if _CULINARY_PCT_OK_RE.search(ln):
+            continue
+        m = _CORRUPTED_PCT_UNIT_RE.search(ln)
+        if m:
+            findings.append({
+                "line": idx,
+                "token": m.group(1).strip(),
+                "unit": m.group(2),
+                "excerpt": raw_ln.strip()[:120],
+            })
+    return findings
+
+
+def has_ngram_stutter(text: str, n: int = 4, min_repeats: int = 4) -> tuple[str, int] | None:
+    words = (text or "").split()
+    if len(words) < n * min_repeats:
+        return None
+    counts: dict[tuple[str, ...], int] = {}
+    for i in range(len(words) - n + 1):
+        gram = tuple(w.lower() for w in words[i : i + n])
+        counts[gram] = counts.get(gram, 0) + 1
+    phrase_t, worst = max(counts.items(), key=lambda kv: kv[1])
+    if worst >= min_repeats:
+        return " ".join(phrase_t), worst
+    return None
 
 
 def clean_ocr_text(raw: str) -> str:
@@ -32,7 +147,11 @@ def clean_ocr_text(raw: str) -> str:
     for k, v in LIGATURE_MAP.items():
         text = text.replace(k, v)
     text = _CID_TAG_RE.sub("", text)
+    text = _LATEX_PCT_RE.sub("%", text)
+    text = _UNDERSCORE_STUTTER_RE.sub(" ", text)
+    text = _TOKEN_STUTTER_RE.sub(r"\1", text)
     text = _GARBLED_SPACE_FRAC_RE.sub(r"\1/\2", text)
+    text = repair_corrupted_fractions(text)
     lines = [re.sub(r"[ \t]{2,}", " ", ln).rstrip() for ln in text.splitlines()]
     return "\n".join(lines).strip()
 
@@ -96,11 +215,11 @@ def apply_title_taxonomy_guardrails(cat: dict[str, Any], title: str) -> dict[str
     t = (title or "").lower()
 
     # 1. Tea / chai / tisane / coffee is drink, never soup; cocktails -> cocktail
-    if re.search(r"\b(cocktail|martini|negroni|margarita|daiquiri|spritz)\b", t):
+    if re.search(r"\b(cocktail|martini|negroni|margarita|daiquiri|spritz|bellini)\b", t):
         dish_type = [d for d in dish_type if d != "soup"]
         if "cocktail" not in dish_type:
             dish_type.insert(0, "cocktail")
-    elif re.search(r"\b(tea|chai|tisane|infusion|espresso|latte|coffee|lemonade)\b", t):
+    elif re.search(r"\b(tea|chai|tisane|infusion|espresso|latte|coffee|lemonade)\b", t) and not re.search(r"\btea\s+sandwich", t):
         dish_type = [d for d in dish_type if d != "soup"]
         if "drink" not in dish_type:
             dish_type.insert(0, "drink")
@@ -116,28 +235,52 @@ def apply_title_taxonomy_guardrails(cat: dict[str, Any], title: str) -> dict[str
         if "pizza-flatbread" not in dish_type:
             dish_type.insert(0, "pizza-flatbread")
 
-    # 3. Choux / éclair / profiterole / croissant -> pastry-tart, not cake
-    if re.search(r"\b(eclair|éclair|profiterole|choux|croissant|galette)\b", t):
+    # 3. Choux / éclair / profiterole / croissant / savory or curry pies -> pastry-tart
+    if re.search(r"\b(eclair|éclair|profiterole|choux|croissant|galette|pies?|tarts?)\b", t):
         dish_type = [d for d in dish_type if d != "cake"]
+        if re.search(r"\b(pies?|tarts?)\b", t) and "curry" in dish_type:
+            dish_type = [d for d in dish_type if d != "curry"]
         if "pastry-tart" not in dish_type:
             dish_type.insert(0, "pastry-tart")
 
-    # 4. Rice pudding / kheer / payasam / custard -> dessert, not pastry-tart
-    if re.search(r"\b(rice\s+pudding|kheer|payasam|custard|crème\s+brûlée|creme\s+brulee)\b", t):
+    # 4. Ice-cream sandwiches & fruit sorbets (botanical vs culinary guard)
+    if re.search(r"\b(ice[- ]cream\s+sandwich\w*|sorbet|granita|gelato)\b", t):
+        dish_type = [d for d in dish_type if d != "sandwich-wrap"]
+        if "frozen-dessert" not in dish_type:
+            dish_type.insert(0, "frozen-dessert")
+        if "tomato" in t and "sorbet" in t:
+            main_ing = [m for m in main_ing if m != "vegetable"]
+            if "fruit" not in main_ing:
+                main_ing.append("fruit")
+    elif re.search(r"\b(rice\s+pudding|kheer|payasam|custard|crème\s+brûlée|creme\s+brulee)\b", t):
         dish_type = [d for d in dish_type if d != "pastry-tart"]
         if "dessert" not in dish_type:
             dish_type.insert(0, "dessert")
 
-    # 5. Legume / tofu title attestation
+    # 5. Spiralized vegetable noodles (courgette/zucchini 'spaghetti') are vegetable, not pasta-noodle
+    if re.search(r"\b(courgette|zucchini|squash|carrot|beet|cucumber)\b.*\b(spaghetti|noodles?)\b", t):
+        dish_type = [d for d in dish_type if d != "pasta-noodle"]
+        main_ing = [m for m in main_ing if m != "grain-starch"]
+        if "vegetable" not in main_ing:
+            main_ing.insert(0, "vegetable")
+
+    # 6. Legume / tofu title attestation
     if re.search(r"\b(lentil|chickpea|chann?a|chole|rajma|dal|dahl|tofu|tempeh|black\s+bean|white\s+bean|navy\s+bean)\b", t):
         if "legume" not in main_ing:
             main_ing.append("legume")
 
-    # 6. Explicit vegan / vegetarian titles never carry meat/seafood tags
+    # 7. Explicit vegan / vegetarian titles never carry meat/seafood tags
     if re.search(r"\b(vegan|vegetarian|meatless|plant[- ]based)\b", t):
         main_ing = [m for m in main_ing if m not in ("beef", "pork", "lamb", "poultry", "seafood", "game-offal")]
         if "vegan" in t:
             main_ing = [m for m in main_ing if m not in ("eggs", "cheese-dairy")]
+
+    # 8. Title cooking-method attestation when room remains
+    if len(cook_style) < 2:
+        if re.search(r"\b(roast|roasted|roasting|baked)\b", t) and "baked-roasted" not in cook_style:
+            cook_style.append("baked-roasted")
+        elif re.search(r"\b(grill|grilled|smoked|smoking|charcoal)\b", t) and "grilled-smoked" not in cook_style:
+            cook_style.append("grilled-smoked")
 
     return {
         "dish_type": list(dict.fromkeys(dish_type))[:2] or ["main-dish"],
@@ -250,16 +393,21 @@ def _norm_compare_line(s: str) -> str:
 
 def is_stitchable_ingredient_line(line: str) -> bool:
     s = (line or "").strip()
-    if not s or len(s) > 110 or s.endswith("."):
+    if not s or len(s) > 115 or s.endswith("."):
         return False
     return bool(_ING_LINE_RE.match(s))
 
 
-def propose_span_stitch(card_markdown: str, raw_ocr_pages: list[str]) -> dict[str, Any] | None:
+def propose_span_stitch(
+    card_markdown: str,
+    raw_ocr_pages: list[str],
+    sibling_owned_norms: set[str] | None = None,
+) -> dict[str, Any] | None:
     card_lines = (card_markdown or "").splitlines()
     if len(card_lines) < 4 or not raw_ocr_pages:
         return None
 
+    sib_norms = sibling_owned_norms or set()
     card_norms = {_norm_compare_line(ln): idx for idx, ln in enumerate(card_lines) if _norm_compare_line(ln)}
     ing_header_idx = next(
         (i for i, ln in enumerate(card_lines) if re.match(r"^\s*##\s+ingredients\b", ln, re.I)),
@@ -269,7 +417,7 @@ def propose_span_stitch(card_markdown: str, raw_ocr_pages: list[str]) -> dict[st
     ocr_lines = [ln.strip() for pg in raw_ocr_pages for ln in (pg or "").splitlines() if ln.strip()]
     for idx, oln in enumerate(ocr_lines):
         onorm = _norm_compare_line(oln)
-        if not onorm or onorm in card_norms or not is_stitchable_ingredient_line(oln):
+        if not onorm or onorm in card_norms or onorm in sib_norms or not is_stitchable_ingredient_line(oln):
             continue
         prev_card_idx = card_norms.get(_norm_compare_line(ocr_lines[idx - 1])) if idx > 0 else None
         next_card_idx = card_norms.get(_norm_compare_line(ocr_lines[idx + 1])) if idx + 1 < len(ocr_lines) else None
@@ -299,9 +447,110 @@ def propose_span_stitch(card_markdown: str, raw_ocr_pages: list[str]) -> dict[st
 
 
 def apply_stitch_repair(card_markdown: str, repair: dict[str, Any]) -> str:
+    act = str(repair.get("action") or "stitch_span")
+    if act == "trim_blank_span":
+        kept = [int(p) for p in (repair.get("pages") or []) if p]
+        return set_pages_in_markdown(card_markdown, kept)
+    if act in ("repair_fractions", "clean_stutter"):
+        return clean_ocr_text(card_markdown) + "\n"
     lines = (card_markdown or "").splitlines()
     idx = int(repair.get("insert_after_line", 0))
     to_add = [str(x) for x in (repair.get("lines") or []) if str(x).strip()]
     idx = max(0, min(len(lines), idx + 1))
     merged = lines[:idx] + to_add + lines[idx:]
     return "\n".join(merged).rstrip() + "\n"
+
+
+def set_pages_in_markdown(card_markdown: str, pages: list[int]) -> str:
+    if not pages:
+        return card_markdown
+    sp = sorted(set(int(p) for p in pages if int(p) > 0))
+    if not sp:
+        return card_markdown
+    pg_str = f"{sp[0]}" if len(sp) == 1 else f"{sp[0]}-{sp[-1]}"
+    out = re.sub(r"^(Pages?\s*:\s*).*$", rf"\g<1>{pg_str}", card_markdown, count=1, flags=re.M | re.I)
+    return out
+
+
+def trim_blank_pages_from_markdown(card_markdown: str, current_pages: list[int], blank_pages: set[int]) -> tuple[str, list[int]]:
+    kept = [int(p) for p in current_pages if int(p) not in blank_pages]
+    if not kept or len(kept) == len(current_pages):
+        return card_markdown, current_pages
+    return set_pages_in_markdown(card_markdown, kept), kept
+
+
+def _extract_prose_and_qty_sets(title: str, content: str) -> tuple[str, set[str], set[str], set[str]]:
+    norm_t = re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+    lines = [ln.strip() for ln in (content or "").splitlines() if ln.strip()]
+    prose_set = {
+        re.sub(r"\s+", " ", ln.lower())
+        for ln in lines
+        if len(ln) >= 35
+        and not ln.startswith(("#", "Pages:", "Source:"))
+        and not re.match(r"^(?:\d|[½¼¾⅓⅔⅛⅜⅝⅞]|[*•\-])", ln)
+        and re.sub(r"[^a-z0-9]+", " ", ln.lower()).strip() != norm_t
+    }
+    qty_set = {
+        re.sub(r"\s+", " ", re.sub(r"^[-*•]\s*", "", ln.lower()))
+        for ln in lines
+        if len(ln) <= 95 and re.match(r"^(?:[-*•]\s*)?(?:\d|[½¼¾⅓⅔⅛⅜⅝⅞])", ln)
+    }
+    all_norm_lines = {re.sub(r"[^a-z0-9]+", " ", ln.lower()).strip() for ln in lines}
+    return norm_t, prose_set, qty_set, all_norm_lines
+
+
+def are_distinct_sibling_variations(card_a: dict[str, Any], card_b: dict[str, Any]) -> bool:
+    """Return True when two adjacent cards sharing base-method prose are genuinely
+    distinct sibling variations (>= 2 exclusive quantified ingredients each, distinct
+    titles, neither title swallowed inside the other's body, and < 85% prose overlap)."""
+    ta, pa, qa, la = _extract_prose_and_qty_sets(card_a.get("title") or "", card_a.get("content") or "")
+    tb, pb, qb, lb = _extract_prose_and_qty_sets(card_b.get("title") or "", card_b.get("content") or "")
+    if not ta or not tb or ta == tb:
+        return False
+    swallowed = (len(ta) >= 5 and ta in lb) or (len(tb) >= 5 and tb in la)
+    if swallowed:
+        return False
+    if len(qa - qb) < 2 or len(qb - qa) < 2:
+        return False
+    min_prose = max(1, min(len(pa), len(pb)))
+    shared_ratio = len(pa & pb) / min_prose
+    return shared_ratio < 0.85
+
+
+def detect_duplicate_bodies(cards: list[dict[str, Any]]) -> dict[str, str]:
+    """Return `{filename: duplicate_partner_filename}` for assembly duplicates,
+    exempting verified distinct sibling variations."""
+    flagged: dict[str, str] = {}
+    seen_exact: dict[str, tuple[str, int]] = {}
+    seen_profiles: list[tuple[str, int, dict[str, Any], set[str]]] = []
+
+    for c in cards:
+        fn = str(c.get("filename") or "")
+        pg = int(c.get("page") or 1)
+        body_lines = [
+            ln.strip()
+            for ln in (c.get("content") or "").splitlines()
+            if ln.strip() and not ln.strip().startswith(("# ", "Pages:", "Source:"))
+        ]
+        norm_body = re.sub(r"\s+", " ", "\n".join(body_lines).lower()).strip()
+        if len(norm_body) >= 120:
+            if norm_body in seen_exact:
+                prev_fn, prev_pg = seen_exact[norm_body]
+                if abs(pg - prev_pg) <= 5:
+                    flagged[fn] = prev_fn
+                    flagged.setdefault(prev_fn, fn)
+                    continue
+            seen_exact[norm_body] = (fn, pg)
+
+        _nt, pset, _qset, _lset = _extract_prose_and_qty_sets(c.get("title") or "", c.get("content") or "")
+        if len(pset) >= 4:
+            for prev_fn, prev_pg, prev_card, prev_pset in seen_profiles:
+                if abs(pg - prev_pg) <= 2 and len(pset & prev_pset) >= 4:
+                    if are_distinct_sibling_variations(c, prev_card):
+                        continue
+                    flagged[fn] = prev_fn
+                    flagged.setdefault(prev_fn, fn)
+                    break
+            seen_profiles.append((fn, pg, c, pset))
+
+    return flagged

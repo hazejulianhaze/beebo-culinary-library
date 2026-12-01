@@ -5,6 +5,7 @@ search, reader, and Markdown/text ingestion to run on pure Python stdlib).
 """
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 import zipfile
@@ -72,6 +73,58 @@ def page_ink_ratio(page: Any, dpi: int = 42, body_only: bool = True) -> float:
     return (dark / total) if total else 0.0
 
 
+def get_visually_blank_pages_cached(
+    pdf_path: Path,
+    candidate_pages: list[int] | None = None,
+    work_dir: Path | None = None,
+) -> set[int]:
+    """Return 1-indexed pages in `pdf_path` whose body renders blank (`ink < 0.0015`),
+    memoized in `<work_dir>/visual_ink_cache.json` keyed by `(size, mtime_ns)`."""
+    if pymupdf is None or not pdf_path.is_file():
+        return set()
+    st = pdf_path.stat()
+    cache_file = (work_dir / "visual_ink_cache.json") if work_dir and work_dir.is_dir() else None
+    tested: set[int] = set()
+    blanks: set[int] = set()
+
+    if cache_file and cache_file.is_file():
+        try:
+            cached = json.loads(cache_file.read_text(encoding="utf-8"))
+            if cached.get("size") == st.st_size and cached.get("mtime_ns") == st.st_mtime_ns:
+                tested = {int(x) for x in (cached.get("tested") or [])}
+                blanks = {int(x) for x in (cached.get("blank") or [])}
+        except Exception:
+            pass
+
+    doc = pymupdf.open(str(pdf_path))
+    try:
+        total = len(doc)
+        wanted = [p for p in (candidate_pages or list(range(1, total + 1))) if 1 <= int(p) <= total]
+        missing = [int(p) for p in wanted if int(p) not in tested]
+        if missing:
+            for p in missing:
+                ink = page_ink_ratio(doc[p - 1], dpi=42, body_only=True)
+                tested.add(p)
+                if ink < 0.0015:
+                    blanks.add(p)
+            if cache_file:
+                try:
+                    cache_file.write_text(
+                        json.dumps({
+                            "size": st.st_size,
+                            "mtime_ns": st.st_mtime_ns,
+                            "tested": sorted(tested),
+                            "blank": sorted(blanks),
+                        }),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+        return {int(p) for p in wanted if int(p) in blanks}
+    finally:
+        doc.close()
+
+
 def convert_epub_to_safe_pdf(epub_path: Path, out_pdf: Path) -> Path:
     """Convert an EPUB to a clean PDF, stripping font-obfuscation locks and white-on-white CSS."""
     if pymupdf is None:
@@ -96,31 +149,49 @@ def convert_epub_to_safe_pdf(epub_path: Path, out_pdf: Path) -> Path:
     return out_pdf
 
 
-def extract_pdf_pages_and_audit_ink(pdf_path: Path) -> dict[str, Any]:
+def extract_pdf_pages_and_audit_ink(pdf_path: Path, work_dir: Path | None = None) -> dict[str, Any]:
     """Extract cleaned per-page text and run Check Zero-B visual-ink verification."""
     if pymupdf is None:
         raise RuntimeError("PyMuPDF (`pip install pymupdf`) is required for PDF extraction.")
     doc = pymupdf.open(str(pdf_path))
     pages: list[dict[str, Any]] = []
     blank_text_pages: list[int] = []
+    visually_blank_pages: list[int] = []
     try:
         for i in range(len(doc)):
             page = doc[i]
             pg_num = i + 1
             txt = clean_ocr_text(page.get_text("text") or "")
             ink = page_ink_ratio(page, dpi=42, body_only=True)
-            if len(txt) >= 25 and ink < 0.0015:
-                blank_text_pages.append(pg_num)
+            if ink < 0.0015:
+                visually_blank_pages.append(pg_num)
+                if len(txt) >= 25:
+                    blank_text_pages.append(pg_num)
             pages.append({
                 "page": pg_num,
                 "text": txt,
                 "ink_ratio": round(ink, 5),
                 "needs_vision_ocr": len(re.sub(r"\s+", "", txt)) < 20 and ink >= 0.004,
             })
+        if work_dir and work_dir.is_dir():
+            st = pdf_path.stat()
+            try:
+                (work_dir / "visual_ink_cache.json").write_text(
+                    json.dumps({
+                        "size": st.st_size,
+                        "mtime_ns": st.st_mtime_ns,
+                        "tested": list(range(1, len(pages) + 1)),
+                        "blank": visually_blank_pages,
+                    }),
+                    encoding="utf-8",
+                )
+            except Exception:
+                pass
     finally:
         doc.close()
     return {
         "page_count": len(pages),
         "blank_text_pages": blank_text_pages,
+        "visually_blank_pages": visually_blank_pages,
         "pages": pages,
     }

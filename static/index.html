@@ -1470,8 +1470,17 @@
       const data = await res.json();
       const list = document.getElementById('secondLookList');
       const items = data.items || [];
+      const setAside = data.set_aside || [];
+      const setAsideHtml = setAside.length ? `
+        <div class="panel" style="margin-top:14px">
+          <div class="facet-kicker">Set-Aside Non-Recipe Shelf (${setAside.length} reversible)</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            ${setAside.map(k => `<button type="button" class="btn-chip" data-sl-act="restore_set_aside" data-sl-key="${escapeHtml(k)}">Restore ${escapeHtml(k)}</button>`).join('')}
+          </div>
+        </div>
+      ` : '';
       if (!items.length) {
-        list.innerHTML = '<div class="panel" style="text-align:center;color:var(--success)">All clear — 0 open Second Look flags across your library.</div>';
+        list.innerHTML = '<div class="panel" style="text-align:center;color:var(--success)">All clear — 0 open Second Look flags across your library.</div>' + setAsideHtml;
         return;
       }
       list.innerHTML = items.map(it => `
@@ -1485,6 +1494,7 @@
               ${it.synthesized_repair ? `<button type="button" class="btn-chip btn-primary" data-sl-act="apply_repair" data-sl-key="${escapeHtml(it.card_key)}">1-Click Apply Verified Fix</button>` : ''}
               <button type="button" class="btn-chip" data-sl-act="judge_llm" data-sl-key="${escapeHtml(it.card_key)}">Judge with Ollama</button>
               <button type="button" class="btn-chip" data-sl-open="${escapeHtml(it.card_key)}">Inspect Card</button>
+              <button type="button" class="btn-chip" data-sl-act="set_aside" data-sl-key="${escapeHtml(it.card_key)}">Set Aside</button>
               <button type="button" class="btn-chip" data-sl-act="dismiss" data-sl-key="${escapeHtml(it.card_key)}">Dismiss</button>
             </div>
           </div>
@@ -1502,7 +1512,7 @@
             </div>
           </div>
         </div>
-      `).join('');
+      `).join('') + setAsideHtml;
     }
 
     // ===== 7. Press Upload & Live Pass Polling =====
