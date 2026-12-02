@@ -337,3 +337,20 @@ def test_layout_zippers_and_leading_zero_normalization():
     )
     parts = detect_repeat_yield_split_points(raw_fused)
     assert parts is not None and len(parts) == 2 and parts[1][0] == "Second Drink"
+
+
+def test_ingest_book_wires_zipper_and_splitter_offline(tmp_path):
+    from ingest_book import ingest_book
+
+    src = tmp_path / "sample.md"
+    src.write_text(
+        "# Graphic Dish\n\nIngredients:\nItem A..\nItem B..\nItem C..\nMethod:\n1. Cook.\n\n"
+        "Amounts:\n10 g\n20 g\n30 g\n",
+        encoding="utf-8",
+    )
+    res = ingest_book(src, vault_dir=tmp_path / "vault", db_path=tmp_path / "lib.db", use_llm=False)
+    assert res["cards_emitted"] == 1
+    md_files = list((tmp_path / "vault" / "sample" / "recipes").glob("*.md"))
+    assert len(md_files) == 1
+    txt = md_files[0].read_text(encoding="utf-8")
+    assert "10 g Item A" in txt and "Amounts:" not in txt

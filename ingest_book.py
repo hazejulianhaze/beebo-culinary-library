@@ -19,6 +19,13 @@ from engine.guardrails import (
     validate_and_normalize_omni,
 )
 from engine.library_db import rebuild_library_db, slugify, sweep_second_look
+from engine.omni_compiler import (
+    OMNI_SCHEMA_VERSION,
+    choose_omni_options,
+    detect_repeat_yield_split_points,
+    reconcile_omni_times,
+    reunite_detached_amounts_column,
+)
 from engine.pdf_guard import convert_epub_to_safe_pdf, extract_pdf_pages_and_audit_ink
 from engine.prompts import (
     build_categorize_batch_messages,
@@ -188,14 +195,27 @@ def ingest_book(
             body_txt = "\n\n".join(page_map.get(p, "") for p in span_pages).strip()
             if not body_txt:
                 continue
-            assembled.append({
-                "id": f"{idx:03d}",
-                "title": sp_info["title"],
-                "start_page": span_pages[0],
-                "end_page": span_pages[-1],
-                "pages": span_pages,
-                "body": body_txt,
-            })
+            body_txt, _ = reunite_detached_amounts_column(body_txt)
+            split_parts = detect_repeat_yield_split_points(body_txt)
+            if split_parts:
+                for s_idx, (sub_t, sub_b) in enumerate(split_parts, 1):
+                    assembled.append({
+                        "id": f"{idx:03d}_{s_idx}",
+                        "title": sub_t or sp_info["title"],
+                        "start_page": span_pages[0],
+                        "end_page": span_pages[-1],
+                        "pages": span_pages,
+                        "body": sub_b,
+                    })
+            else:
+                assembled.append({
+                    "id": f"{idx:03d}",
+                    "title": sp_info["title"],
+                    "start_page": span_pages[0],
+                    "end_page": span_pages[-1],
+                    "pages": span_pages,
+                    "body": body_txt,
+                })
 
         tag_lookup: dict[str, dict[str, Any]] = {}
         if use_llm and active_model and assembled:
@@ -226,23 +246,40 @@ def ingest_book(
 
         _emit(4, "Pass 4/5 — 14-Key Omni + Quantity Guard", f"Compiling structured JSON for {len(written_cards)} cards...")
         omni_cards: dict[str, Any] = {}
+        failed_cards: dict[str, str] = {}
         if use_llm and active_model:
-            for fname, title, md_text in written_cards:
+            bucketed_cards = sorted(written_cards, key=lambda item: (choose_omni_options(item[2])[0], item[0]))
+            for fname, title, md_text in bucketed_cards:
+                _ctx, to_s = choose_omni_options(md_text)
                 sys_p, usr_p = build_omni_card_messages(md_text)
-                cand = chat_json(sys_p, usr_p, model=active_model)
-                ok, norm_o, _ = validate_and_normalize_omni(
+                cand = chat_json(sys_p, usr_p, model=active_model, keep_alive="15m", timeout=float(to_s))
+                ok, norm_o, reason = validate_and_normalize_omni(
                     cand,
                     source_markdown=md_text,
                     fallback_title=title,
                 )
                 if ok and norm_o:
+                    norm_o = reconcile_omni_times(norm_o, md_text)
                     omni_cards[fname] = {
                         "body_sha": hashlib.sha256(md_text.encode("utf-8")).hexdigest(),
+                        "schema_version": OMNI_SCHEMA_VERSION,
                         "omni": norm_o,
                     }
+                else:
+                    failed_cards[fname] = reason
 
         (work_dir / "omni_cards.json").write_text(
-            json.dumps({"book": stem, "model": active_model or "heuristic", "cards": omni_cards}, indent=2, ensure_ascii=False),
+            json.dumps(
+                {
+                    "book": stem,
+                    "model": active_model or "heuristic",
+                    "schema_version": OMNI_SCHEMA_VERSION,
+                    "failed_cards": failed_cards,
+                    "cards": omni_cards,
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
             encoding="utf-8",
         )
         (work_dir / "page_ledger.json").write_text(

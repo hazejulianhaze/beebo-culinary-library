@@ -162,7 +162,13 @@ def normalize_numeric_tokens(text: str) -> list[str]:
         s = re.sub(rf"(\d)\s*{re.escape(vf)}", rf"\1 {ascii_f}", s)
         s = s.replace(vf, ascii_f)
     s = _GARBLED_SPACE_FRAC_RE.sub(r"\1/\2", s)
-    return [re.sub(r"\s+", " ", m.group(0).strip()) for m in _QTY_TOKEN_RE.finditer(s)]
+    toks = []
+    for m in _QTY_TOKEN_RE.finditer(s):
+        tok = re.sub(r"\s+", " ", m.group(0).strip())
+        if tok.isdigit():
+            tok = tok.lstrip("0") or "0"
+        toks.append(tok)
+    return toks
 
 
 def verify_omni_quantities(source_markdown: str, omni: dict[str, Any]) -> tuple[bool, str]:
