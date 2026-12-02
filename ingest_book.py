@@ -23,6 +23,7 @@ from engine.omni_compiler import (
     OMNI_SCHEMA_VERSION,
     choose_omni_options,
     detect_repeat_yield_split_points,
+    normalize_omni_aliases,
     reconcile_omni_times,
     reunite_detached_amounts_column,
 )
@@ -252,7 +253,7 @@ def ingest_book(
             for fname, title, md_text in bucketed_cards:
                 _ctx, to_s = choose_omni_options(md_text)
                 sys_p, usr_p = build_omni_card_messages(md_text)
-                cand = chat_json(sys_p, usr_p, model=active_model, keep_alive="15m", timeout=float(to_s))
+                cand = normalize_omni_aliases(chat_json(sys_p, usr_p, model=active_model, keep_alive="15m", timeout=float(to_s)))
                 ok, norm_o, reason = validate_and_normalize_omni(
                     cand,
                     source_markdown=md_text,

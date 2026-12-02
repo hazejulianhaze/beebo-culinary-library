@@ -243,3 +243,26 @@ def detect_repeat_yield_split_points(text: str) -> list[tuple[str, str]] | None:
         parts.append((prev_title, last_chunk))
 
     return parts if len(parts) >= 2 else None
+
+
+def normalize_omni_aliases(obj: Any) -> Any:
+    """Fold common time-alias keys (e.g. `inactive_minutes` -> `passive_minutes`)
+    into the canonical 14-key schema before strict validation."""
+    if not isinstance(obj, dict):
+        return obj
+    aliases = (
+        ("inactive_minutes", "passive_minutes"),
+        ("rest_minutes", "passive_minutes"),
+        ("chill_minutes", "passive_minutes"),
+        ("active_minutes", "prep_minutes"),
+        ("bake_minutes", "cook_minutes"),
+        ("cooking_minutes", "cook_minutes"),
+    )
+    for src_k, dst_k in aliases:
+        if src_k in obj:
+            val = obj.pop(src_k)
+            if obj.get(dst_k) is None and val is not None:
+                obj[dst_k] = val
+    for drop_k in ("total_minutes", "inactive_time", "active_time", "notes"):
+        obj.pop(drop_k, None)
+    return obj
