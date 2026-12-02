@@ -354,3 +354,60 @@ def test_ingest_book_wires_zipper_and_splitter_offline(tmp_path):
     assert len(md_files) == 1
     txt = md_files[0].read_text(encoding="utf-8")
     assert "10 g Item A" in txt and "Amounts:" not in txt
+
+
+def test_omni_alias_and_dietary_reconciliation():
+    from engine.omni_compiler import (
+        normalize_omni_aliases,
+        reconcile_omni_dietary_flags,
+        validate_structure_card_omni_payload,
+    )
+
+    base = {
+        "canonical_title": "Test Dish",
+        "shelf_summary": "A test dish.",
+        "headnote": None,
+        "yield_raw": "Serves 4",
+        "servings_min": 4,
+        "servings_max": 4,
+        "prep_minutes": 10,
+        "cook_minutes": 20,
+        "passive_minutes": None,
+        "dietary_flags": {
+            "dairy_free": True,
+            "gluten_free": True,
+            "nut_free": True,
+            "spicy": False,
+            "vegan": True,
+            "vegetarian": True,
+        },
+        "subcomponents": [],
+        "ingredient_groups": [{"group": None, "items": []}],
+        "method_steps": [{"group": None, "step": 1, "text": "Bake for 20 minutes."}],
+        "equipment": [],
+    }
+    norm = normalize_omni_aliases({**base, "hands_off_time": "1 hour proving", "total_time": "2 hours"})
+    assert norm["passive_minutes"] is None
+    assert "hands_off_time" not in norm and "total_time" not in norm
+    assert validate_structure_card_omni_payload(norm)[0] is True
+
+    norm_int = normalize_omni_aliases({**base, "hands_off_time": 90})
+    assert norm_int["passive_minutes"] == 90
+
+    fish_dish = reconcile_omni_dietary_flags({
+        **base,
+        "dietary_flags": dict(base["dietary_flags"]),
+        "ingredient_groups": [{"group": None, "items": ["250g smoked haddock", "280ml single cream"]}],
+    })
+    assert fish_dish["dietary_flags"]["vegetarian"] is False
+    assert fish_dish["dietary_flags"]["dairy_free"] is False
+    assert fish_dish["dietary_flags"]["vegan"] is False
+
+    exempt_dish = reconcile_omni_dietary_flags({
+        **base,
+        "dietary_flags": dict(base["dietary_flags"]),
+        "ingredient_groups": [{"group": None, "items": ["1/4 tsp cream of tartar", "1 head butter lettuce", "10 White Rabbit candies"]}],
+    })
+    assert exempt_dish["dietary_flags"]["vegetarian"] is True
+    assert exempt_dish["dietary_flags"]["dairy_free"] is True
+    assert exempt_dish["dietary_flags"]["vegan"] is True

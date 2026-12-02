@@ -246,38 +246,73 @@ def detect_repeat_yield_split_points(text: str) -> list[tuple[str, str]] | None:
 
 
 def normalize_omni_aliases(obj: Any) -> Any:
-    """Fold common time-alias keys (e.g. `inactive_minutes` -> `passive_minutes`)
+    """Fold common time-alias keys (e.g. `inactive_minutes`, `hands_off_time` -> `passive_minutes`)
     into the canonical 14-key schema before strict validation."""
     if not isinstance(obj, dict):
         return obj
     aliases = (
         ("inactive_minutes", "passive_minutes"),
+        ("hands_off_minutes", "passive_minutes"),
         ("rest_minutes", "passive_minutes"),
+        ("resting_minutes", "passive_minutes"),
         ("chill_minutes", "passive_minutes"),
+        ("chilling_minutes", "passive_minutes"),
+        ("rise_minutes", "passive_minutes"),
+        ("rising_minutes", "passive_minutes"),
+        ("proving_minutes", "passive_minutes"),
+        ("proofing_minutes", "passive_minutes"),
+        ("marinating_minutes", "passive_minutes"),
+        ("standing_minutes", "passive_minutes"),
+        ("cooling_minutes", "passive_minutes"),
+        ("soaking_minutes", "passive_minutes"),
+        ("steeping_minutes", "passive_minutes"),
+        ("hands_off_time", "passive_minutes"),
+        ("inactive_time", "passive_minutes"),
+        ("resting_time", "passive_minutes"),
+        ("chilling_time", "passive_minutes"),
+        ("rising_time", "passive_minutes"),
+        ("proving_time", "passive_minutes"),
+        ("proofing_time", "passive_minutes"),
+        ("standing_time", "passive_minutes"),
+        ("cooling_time", "passive_minutes"),
+        ("marinating_time", "passive_minutes"),
+        ("passive_time", "passive_minutes"),
         ("active_minutes", "prep_minutes"),
+        ("hands_on_minutes", "prep_minutes"),
+        ("preparation_minutes", "prep_minutes"),
+        ("hands_on_time", "prep_minutes"),
+        ("active_time", "prep_minutes"),
+        ("prep_time", "prep_minutes"),
+        ("preparation_time", "prep_minutes"),
         ("bake_minutes", "cook_minutes"),
+        ("baking_minutes", "cook_minutes"),
         ("cooking_minutes", "cook_minutes"),
+        ("roast_minutes", "cook_minutes"),
+        ("simmer_minutes", "cook_minutes"),
+        ("cook_time", "cook_minutes"),
+        ("cooking_time", "cook_minutes"),
+        ("baking_time", "cook_minutes"),
     )
     for src_k, dst_k in aliases:
         if src_k in obj:
             val = obj.pop(src_k)
-            if obj.get(dst_k) is None and val is not None:
+            if obj.get(dst_k) is None and isinstance(val, int) and not isinstance(val, bool):
                 obj[dst_k] = val
-    for drop_k in ("total_minutes", "inactive_time", "active_time", "notes"):
+    for drop_k in ("total_minutes", "total_time", "notes"):
         obj.pop(drop_k, None)
     return obj
 
 
 _MEAT_FAT_RE = re.compile(
-    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|fish\s+sauce|bonito|dashi|gelatin)\b",
+    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatin)\b",
     re.I,
 )
 _DAIRY_RE = re.compile(
-    r"\b(?:butter|buttermilk|heavy\s+cream|whipping\s+cream|sour\s+cream|cr[eè]me\s+fra[iî]che|whole\s+milk|skim\s+milk|condensed\s+milk|evaporated\s+milk|milk\s+powder|cream\s+cheese|ricotta|mascarpone|parmesan|cheddar|mozzarella|gruy[eè]re|yogurt|ghee|whey)\b",
+    r"\b(?:butter|buttermilk|single\s+cream|double\s+cream|clotted\s+cream|heavy\s+cream|whipping\s+cream|sour\s+cream|cr[eè]me\s+fra[iî]che|half[- ]and[- ]half|whole\s+milk|skim\s+milk|condensed\s+milk|evaporated\s+milk|milk\s+powder|cream\s+cheese|goat(?:'s)?\s+cheese|ricotta|mascarpone|parmesan|pecorino|cheddar|mozzarella|gruy[eè]re|taleggio|fontina|feta|brie|camembert|burrata|halloumi|paneer|labneh|yogurt|ghee|whey)\b",
     re.I,
 )
 _PLANT_DAIRY_PREFIX_RE = re.compile(
-    r"\b(?:peanut|almond|cashew|coconut|cocoa|apple|pumpkin|sunflower|sesame|oat|soy|rice|hemp|vegan|plant|non-dairy)\s+(?:butter|milk|cream|cheese|yogurt)\b",
+    r"\b(?:peanut|almond|cashew|coconut|cocoa|apple|pumpkin|sunflower|sesame|oat|soy|rice|hemp|vegan|plant|non-dairy|shea)\s+(?:butter|milk|cream|cheese|yogurt)\b|\bbutter\s+(?:lettuce|beans?|squash)\b|\bcream\s+of\s+(?:tartar|coconut)\b",
     re.I,
 )
 _EGG_HONEY_RE = re.compile(r"\b(?:eggs?|egg\s+yolks?|egg\s+whites?|honey|mayonnaise)\b", re.I)
@@ -297,7 +332,7 @@ def reconcile_omni_dietary_flags(obj: dict) -> dict:
             low = str(raw_item or "").strip().lower()
             if not low or re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy)\b", low):
                 continue
-            if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant)\b", "", low)):
+            if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant|white\s+rabbit|duck\s+egg)\b", "", low)):
                 df["vegetarian"] = False
                 df["vegan"] = False
             if _DAIRY_RE.search(_PLANT_DAIRY_PREFIX_RE.sub("", low)):
