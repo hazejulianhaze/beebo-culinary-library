@@ -24,6 +24,7 @@ from engine.omni_compiler import (
     choose_omni_options,
     detect_repeat_yield_split_points,
     normalize_omni_aliases,
+    reconcile_omni_dietary_flags,
     reconcile_omni_times,
     reunite_detached_amounts_column,
 )
@@ -260,7 +261,7 @@ def ingest_book(
                     fallback_title=title,
                 )
                 if ok and norm_o:
-                    norm_o = reconcile_omni_times(norm_o, md_text)
+                    norm_o = reconcile_omni_dietary_flags(reconcile_omni_times(norm_o, md_text))
                     omni_cards[fname] = {
                         "body_sha": hashlib.sha256(md_text.encode("utf-8")).hexdigest(),
                         "schema_version": OMNI_SCHEMA_VERSION,

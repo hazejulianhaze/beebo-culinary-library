@@ -266,3 +266,45 @@ def normalize_omni_aliases(obj: Any) -> Any:
     for drop_k in ("total_minutes", "inactive_time", "active_time", "notes"):
         obj.pop(drop_k, None)
     return obj
+
+
+_MEAT_FAT_RE = re.compile(
+    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|fish\s+sauce|bonito|dashi|gelatin)\b",
+    re.I,
+)
+_DAIRY_RE = re.compile(
+    r"\b(?:butter|buttermilk|heavy\s+cream|whipping\s+cream|sour\s+cream|cr[eè]me\s+fra[iî]che|whole\s+milk|skim\s+milk|condensed\s+milk|evaporated\s+milk|milk\s+powder|cream\s+cheese|ricotta|mascarpone|parmesan|cheddar|mozzarella|gruy[eè]re|yogurt|ghee|whey)\b",
+    re.I,
+)
+_PLANT_DAIRY_PREFIX_RE = re.compile(
+    r"\b(?:peanut|almond|cashew|coconut|cocoa|apple|pumpkin|sunflower|sesame|oat|soy|rice|hemp|vegan|plant|non-dairy)\s+(?:butter|milk|cream|cheese|yogurt)\b",
+    re.I,
+)
+_EGG_HONEY_RE = re.compile(r"\b(?:eggs?|egg\s+yolks?|egg\s+whites?|honey|mayonnaise)\b", re.I)
+
+
+def reconcile_omni_dietary_flags(obj: dict) -> dict:
+    """Reconcile `dietary_flags` against non-optional animal/dairy/egg ingredients."""
+    if not isinstance(obj, dict):
+        return obj
+    df = obj.get("dietary_flags")
+    if not isinstance(df, dict):
+        return obj
+    for grp in obj.get("ingredient_groups") or []:
+        if not isinstance(grp, dict):
+            continue
+        for raw_item in grp.get("items") or []:
+            low = str(raw_item or "").strip().lower()
+            if not low or re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy)\b", low):
+                continue
+            if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant)\b", "", low)):
+                df["vegetarian"] = False
+                df["vegan"] = False
+            if _DAIRY_RE.search(_PLANT_DAIRY_PREFIX_RE.sub("", low)):
+                df["dairy_free"] = False
+                df["vegan"] = False
+            if _EGG_HONEY_RE.search(re.sub(r"\b(?:eggplant|flax\s+egg)\b", "", low)):
+                df["vegan"] = False
+    if df.get("vegan") and not df.get("vegetarian"):
+        df["vegan"] = False
+    return obj
