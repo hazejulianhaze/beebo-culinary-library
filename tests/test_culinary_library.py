@@ -291,3 +291,22 @@ def test_zero_personal_or_private_path_leaks():
         txt = path.read_text(encoding="utf-8", errors="ignore")
         for pat in forbidden:
             assert pat not in txt, f"Found forbidden personal string {pat!r} in {path}"
+
+
+def test_omni_compiler_options_and_time_reconciliation():
+    from engine.omni_compiler import choose_omni_options, reconcile_omni_times
+
+    assert choose_omni_options("x" * 1000) == (4096, 180)
+    assert choose_omni_options("x" * 6000) == (8192, 240)
+    assert choose_omni_options("x" * 10000) == (12288, 360)
+
+    obj = {
+        "cook_minutes": 1,
+        "passive_minutes": None,
+        "method_steps": [
+            {"group": None, "step": 1, "text": "Microwave butter for 1 minute."},
+            {"group": None, "step": 2, "text": "Bake at 175C for 14 minutes."},
+        ],
+    }
+    out = reconcile_omni_times(obj)
+    assert out["cook_minutes"] == 14
