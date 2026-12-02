@@ -310,3 +310,30 @@ def test_omni_compiler_options_and_time_reconciliation():
     }
     out = reconcile_omni_times(obj)
     assert out["cook_minutes"] == 14
+
+
+def test_layout_zippers_and_leading_zero_normalization():
+    from engine.omni_compiler import (
+        detect_repeat_yield_split_points,
+        normalize_numeric_token_counts,
+        reunite_detached_amounts_column,
+    )
+
+    assert normalize_numeric_token_counts({"02": 1, "00": 2, "100": 1}) == {"2": 1, "100": 1}
+
+    raw_col = "## Content\nDish\nIngredients:\nItem A..\nItem B..\nItem C..\nMethod:\n1. Cook.\n\nAmounts:\n10 g\n20 g\n30 g\n"
+    fixed, chg = reunite_detached_amounts_column(raw_col)
+    assert chg is True and "10 g Item A" in fixed and "Amounts:" not in fixed
+
+    raw_fused = (
+        "# First Drink\n\n## Content\nfirst drink\n\n"
+        "MAKES ENOUGH SYRUP FOR 8 COCKTAILS\n"
+        "3 oz honey\n2 tbsp water\n"
+        "Simmer honey and water until thin, then shake with rum and lime juice and serve over ice.\n\n"
+        "second drink\n"
+        "MAKES ENOUGH SYRUP FOR 8 COCKTAILS\n"
+        "1/4 cup juice\n2 oz vodka\n"
+        "Simmer juice with sugar until thick, then shake with vodka and strain into a chilled glass.\n"
+    )
+    parts = detect_repeat_yield_split_points(raw_fused)
+    assert parts is not None and len(parts) == 2 and parts[1][0] == "Second Drink"

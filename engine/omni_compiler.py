@@ -136,3 +136,110 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
         if main_passive >= 15:
             obj["passive_minutes"] = main_passive
     return obj
+
+
+def normalize_numeric_token_counts(cnt: dict[str, int]) -> dict[str, int]:
+    """Normalize leading-zero integer tokens (`'02'` -> `'2'`) and drop broken zero-only tokens."""
+    out: dict[str, int] = {}
+    for k, v in cnt.items():
+        if re.fullmatch(r"0+", k):
+            continue
+        nk = k.lstrip("0") if k.isdigit() else k
+        if nk:
+            out[nk] = out.get(nk, 0) + v
+    return out
+
+
+_AMOUNTS_HDR_RE = re.compile(r"^(?:#{1,3}\s*)?Amounts\s*:\s*$", re.I)
+_QTY_UNIT_LINE_RE = re.compile(
+    r"^(?:[\d¼½¾⅓⅔⅛⅜⅝⅞.,/\s\-]+(?:g|kg|mg|ml|cl|dl|l|oz|lb|lbs|tsp|tbsp|cups?|pcs?|pieces?|slices?|pinch|dash)\b.*|to\s+(?:garnish|taste|serve))$",
+    re.I,
+)
+_REPEAT_YIELD_RE = re.compile(r"^(?:MAKES|SERVES|YIELD)\b.{0,40}\d+", re.I)
+
+
+def reunite_detached_amounts_column(text: str) -> tuple[str, bool]:
+    """Reunite graphic-layout cards that place dot-leader ingredient names in one block
+    and a detached `Amounts:` column later in the card."""
+    lines = text.splitlines()
+    amt_idx = next((i for i, ln in enumerate(lines) if _AMOUNTS_HDR_RE.match(ln.strip())), -1)
+    if amt_idx == -1:
+        return text, False
+
+    amt_end = amt_idx + 1
+    amounts: list[str] = []
+    while amt_end < len(lines):
+        s = lines[amt_end].strip()
+        if not s:
+            if amounts:
+                break
+            amt_end += 1
+            continue
+        if _QTY_UNIT_LINE_RE.match(s) or re.match(r"^\d+(?:[.,/]\d+)?\s*(?:g|kg|ml|l|oz|lb)\b", s, re.I):
+            amounts.append(s)
+            amt_end += 1
+        else:
+            break
+
+    if len(amounts) < 3:
+        return text, False
+
+    ing_indices = [
+        i for i in range(amt_idx)
+        if lines[i].strip()
+        and not lines[i].strip().startswith(("#", "---", "**Source"))
+        and ":" not in lines[i].strip()[:20]
+        and re.search(r"\.\.\s*$|\s\.\s*$", lines[i].strip())
+    ]
+    if len(ing_indices) < len(amounts):
+        return text, False
+
+    new_lines = list(lines)
+    for idx, amt in zip(ing_indices[: len(amounts)], amounts):
+        clean_ing = re.sub(r"[\s.]+$", "", new_lines[idx].strip())
+        new_lines[idx] = f"{amt} {clean_ing}"
+
+    del new_lines[amt_idx:amt_end]
+    out = "\n".join(new_lines) + ("\n" if text.endswith("\n") else "")
+    return out, (out != text)
+
+
+def detect_repeat_yield_split_points(text: str) -> list[tuple[str, str]] | None:
+    """Detect fused multi-recipe cards where a completed recipe is followed by a short
+    dish title + fresh `MAKES`/`SERVES` yield header + fresh ingredients + method."""
+    c_idx = text.find("## Content\n")
+    body = text[c_idx + len("## Content\n"):] if c_idx != -1 else text
+    lines = body.splitlines()
+    yield_idxs = [i for i, ln in enumerate(lines) if _REPEAT_YIELD_RE.match(ln.strip())]
+    if len(yield_idxs) < 2:
+        return None
+
+    splits: list[tuple[int, str]] = []
+    for yi in yield_idxs[1:]:
+        ti = yi - 1
+        while ti >= 0 and not lines[ti].strip():
+            ti -= 1
+        if ti <= 5:
+            continue
+        cand_t = lines[ti].strip()
+        if 2 <= len(cand_t) <= 65 and not cand_t.endswith((".", "!", "?", ",")) and not re.match(r"^(?:\d|#|##|###)", cand_t):
+            splits.append((ti, cand_t))
+
+    if not splits:
+        return None
+
+    parts: list[tuple[str, str]] = []
+    prev_start = 0
+    m_h1 = re.search(r"^#\s+(.+)$", text, re.M)
+    prev_title = m_h1.group(1).strip() if m_h1 else lines[0].strip()
+    for split_i, next_title in splits:
+        chunk = "\n".join(lines[prev_start:split_i]).strip()
+        if len(chunk.split()) >= 25:
+            parts.append((prev_title, chunk))
+        prev_start = split_i + 1
+        prev_title = next_title.title() if next_title.islower() else next_title
+    last_chunk = "\n".join(lines[prev_start:]).strip()
+    if len(last_chunk.split()) >= 25:
+        parts.append((prev_title, last_chunk))
+
+    return parts if len(parts) >= 2 else None
