@@ -34,16 +34,28 @@ DIETARY_FLAG_KEYS = (
     "vegetarian",
 )
 
-_ACTIVE_DUR_RE = re.compile(
-    r"\b(?:bake|roast|simmer|boil|braise|grill|broil|fry|saut[eé]|steam|smoke|cook)\b[^.\n]{0,100}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)",
+_ACTIVE_VERB_RE = re.compile(
+    r"\b(?:bake|roast|simmer|boil|braise|grill|broil|fry|saut[eé]|steam|smoke|cook|toast|brown|sear|poach)\b",
     re.I,
 )
-_MICROWAVE_PREP_RE = re.compile(
-    r"\bmicrowave\b[^.\n]{0,50}?\b(\d+)\s*(?:minutes?|mins?)\b",
+_DUR_TOKEN_RE = re.compile(
+    r"(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)",
+    re.I,
+)
+_SKIP_COOK_SENT_RE = re.compile(
+    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|if\s+using|microwave|reheat|keep\s+for|keeps?\s+for|store\s+for|freeze\s+for|up\s+to\s+\d+\s+(?:days?|weeks?|months?))\b",
+    re.I,
+)
+_STORAGE_SENT_RE = re.compile(
+    r"\b(?:keeps?|store|stored|leftovers?|freezes?\s+well|may\s+be\s+stored|will\s+keep)\b",
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    r"\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|soak|steep|cool|dehydrate|overnight)\b[^.\n]{0,60}?(?:(\d+)\s*(?:to\s*(\d+)\s*)?(minutes?|mins?|hours?|hrs?))?",
+    r"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|soak|steep|cool|dehydrate)\b[^.\n]{0,80}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)|\b(overnight)\b)",
+    re.I,
+)
+_SERVINGS_RAW_RE = re.compile(
+    r"\b(?:serves|for)\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?(?!\s+(?:pies?|loaves?|loaf|cakes?|tarts?|jars?|batches?|cookies?|bars?|cups?|pints?|quarts?|minutes?|hours?|days?))\b|\bmakes\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?\s+servings?\b",
     re.I,
 )
 
@@ -103,43 +115,76 @@ def _to_minutes(num_s: str, num2_s: str | None, unit_s: str) -> int:
     return val * 60 if unit_s.lower().startswith("h") else val
 
 
+def _dur_match_to_minutes(m: re.Match[str]) -> int:
+    if m.group(1):
+        return _to_minutes(m.group(1), m.group(2), m.group(3))
+    if m.group(4):
+        return _to_minutes(m.group(4), None, m.group(5))
+    return 60
+
+
 def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
     """Reconcile `cook_minutes` and `passive_minutes` against explicit durations in `method_steps`."""
     if not isinstance(obj, dict):
         return obj
-    step_txt = "\n".join(
+    steps_raw = [
         str(st.get("text") if isinstance(st, dict) else st) for st in (obj.get("method_steps") or [])
-    )
-    txt = step_txt.strip() or source_body
-    micro_spans = [m.span() for m in _MICROWAVE_PREP_RE.finditer(txt)]
-    active_mins: list[int] = []
-    for m in _ACTIVE_DUR_RE.finditer(txt):
-        if any(ms[0] <= m.start() <= ms[1] for ms in micro_spans):
-            continue
-        if m.group(1):
-            active_mins.append(_to_minutes(m.group(1), m.group(2), m.group(3)))
-        elif m.group(4):
-            active_mins.append(_to_minutes(m.group(4), None, m.group(5)))
-        else:
-            active_mins.append(60)
-    cook_m = obj.get("cook_minutes")
-    if active_mins:
-        main_cook = max(active_mins)
-        if isinstance(cook_m, int) and main_cook <= 600 and cook_m < main_cook:
-            obj["cook_minutes"] = main_cook
-        elif cook_m is None and not re.search(r"\bno[- ]cook\b", txt, re.I):
-            obj["cook_minutes"] = main_cook
+    ]
+    txt_all = "\n".join(steps_raw).strip() or source_body
 
-    passive_mins = []
-    for m in _PASSIVE_DUR_RE.finditer(txt):
-        if m.group(1):
-            passive_mins.append(_to_minutes(m.group(1), m.group(2), m.group(3)))
-        elif "overnight" in m.group(0).lower():
-            passive_mins.append(480)
+    per_step: list[int] = []
+    for step_txt in (steps_raw or [source_body]):
+        if re.match(r"^\s*variation\b", step_txt, re.I):
+            continue
+        for sent in re.split(r"(?<=[.!?])\s+", step_txt):
+            if _SKIP_COOK_SENT_RE.search(sent) or not _ACTIVE_VERB_RE.search(sent):
+                continue
+            cut = re.split(r"\bor\s+(?:bake|roast|cook|simmer|grill|broil|fry)\b", sent, maxsplit=1, flags=re.I)[0]
+            mv = _ACTIVE_VERB_RE.search(cut)
+            if not mv:
+                continue
+            tail = cut[mv.start():]
+            tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
+            durs = [d for m in _DUR_TOKEN_RE.finditer(tail) if (d := _dur_match_to_minutes(m)) <= 480]
+            if durs:
+                per_step.append(sum(durs) if re.search(r"\b(?:another|additional|further|then)\b", tail, re.I) else max(durs))
+
+    cook_m = obj.get("cook_minutes")
+    if per_step:
+        tot = sum(per_step)
+        est = tot if tot <= 600 else max(per_step)
+        if cook_m is None and not re.search(r"\bno[- ]cook\b", txt_all, re.I):
+            obj["cook_minutes"] = est
+        elif isinstance(cook_m, int) and est <= 600 and cook_m < est and (est - cook_m >= 5) and (cook_m < max(per_step) or cook_m <= est * 0.7):
+            obj["cook_minutes"] = est
+
+    passive_mins: list[int] = []
+    for sent in re.split(r"(?<=[.!?])\s+", txt_all):
+        if _STORAGE_SENT_RE.search(sent):
+            continue
+        for m in _PASSIVE_DUR_RE.finditer(sent):
+            passive_mins.append(480 if m.group(8) else _dur_match_to_minutes(m))
     if obj.get("passive_minutes") is None and passive_mins:
         main_passive = max(passive_mins)
         if main_passive >= 15:
             obj["passive_minutes"] = main_passive
+    return obj
+
+
+def reconcile_omni_servings(obj: dict) -> dict:
+    """Fill `servings_min`/`servings_max` from explicit serving `yield_raw` headers when null."""
+    if not isinstance(obj, dict) or obj.get("servings_min") is not None:
+        return obj
+    yraw = str(obj.get("yield_raw") or "")
+    if not yraw:
+        return obj
+    m = _SERVINGS_RAW_RE.search(yraw)
+    if m:
+        s1 = int(m.group(1) or m.group(3))
+        s2 = int(m.group(2) or m.group(4)) if (m.group(2) or m.group(4)) else s1
+        if 1 <= s1 <= s2 <= 200:
+            obj["servings_min"] = s1
+            obj["servings_max"] = s2
     return obj
 
 

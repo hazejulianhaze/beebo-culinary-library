@@ -310,9 +310,16 @@ def test_omni_compiler_options_and_time_reconciliation():
     }
     out = reconcile_omni_times(obj)
     assert out["cook_minutes"] == 14
-    assert reconcile_omni_times({"cook_minutes": 5, "passive_minutes": None, "method_steps": [{"text": "Sauté 5 minutes, then simmer for 60 minutes."}]})["cook_minutes"] == 60
+    assert reconcile_omni_times({"cook_minutes": 5, "passive_minutes": None, "method_steps": [{"text": "Sauté 5 minutes, then simmer for 60 minutes."}]})["cook_minutes"] == 65
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Bake for 15–18 minutes."}]})["cook_minutes"] == 18
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Simmer for an hour."}]})["cook_minutes"] == 60
+    assert reconcile_omni_times({"cook_minutes": 25, "passive_minutes": None, "method_steps": [{"text": "Roast 15 minutes."}, {"text": "Bake 25 minutes."}, {"text": "Bake another 10 minutes."}]})["cook_minutes"] == 50
+    assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Let cool and sit for approximately 20 minutes."}]})["passive_minutes"] == 20
+    assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Will keep overnight in the fridge."}]})["passive_minutes"] is None
+
+    from engine.omni_compiler import reconcile_omni_servings
+    assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
+    assert reconcile_omni_servings({"yield_raw": "Makes 24 cookies", "servings_min": None, "servings_max": None})["servings_min"] is None
 
 
 def test_layout_zippers_and_leading_zero_normalization():
