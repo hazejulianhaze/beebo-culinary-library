@@ -319,6 +319,12 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Simmer for 8–10 hours."}]})["cook_minutes"] == 600
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Let sit for 10 to 20 minutes."}]})["passive_minutes"] == 20
     assert reconcile_omni_times({"cook_minutes": 7, "passive_minutes": None, "method_steps": [{"text": "Boil for 1 hour, then continue simmering for 20 minutes."}]})["cook_minutes"] == 80
+    assert reconcile_omni_times({"cook_minutes": 6, "passive_minutes": None, "method_steps": [{"text": "Add Parmesan rinds, if using, and simmer for 45 minutes."}]})["cook_minutes"] == 45
+    assert reconcile_omni_times({"cook_minutes": 10, "passive_minutes": None, "method_steps": [{"text": "Bake for 10 minutes, stir, and bake 10 minutes more."}]})["cook_minutes"] == 20
+
+    from engine.omni_compiler import normalize_broken_pdf_fractions
+    assert normalize_broken_pdf_fractions("1⁄\n## Ingredients\n2 cup butter") == "## Ingredients\n1/2 cup butter"
+    assert normalize_broken_pdf_fractions("63⁄4 cups sugar") == "6 3/4 cups sugar"
 
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
@@ -413,6 +419,20 @@ def test_omni_alias_and_dietary_reconciliation():
         "ingredient_groups": [{"group": None, "items": ["1 cup peanut oil"]}],
     })
     assert nut_dish["dietary_flags"]["nut_free"] is False
+
+    shells_dish = reconcile_omni_dietary_flags({
+        **base,
+        "dietary_flags": dict(base["dietary_flags"]),
+        "ingredient_groups": [{"group": None, "items": ["12 oz jumbo shells"]}],
+    })
+    assert shells_dish["dietary_flags"]["gluten_free"] is False
+
+    beans_dish = reconcile_omni_dietary_flags({
+        **base,
+        "dietary_flags": dict(base["dietary_flags"]),
+        "ingredient_groups": [{"group": None, "items": ["2 cans cannelloni beans"]}],
+    })
+    assert beans_dish["dietary_flags"]["gluten_free"] is True
 
     fish_dish = reconcile_omni_dietary_flags({
         **base,

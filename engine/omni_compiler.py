@@ -43,7 +43,7 @@ _DUR_TOKEN_RE = re.compile(
     re.I,
 )
 _SKIP_COOK_SENT_RE = re.compile(
-    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|if\s+using|microwave|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
+    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|microwave|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
     re.I,
 )
 _STORAGE_SENT_RE = re.compile(
@@ -147,7 +147,7 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
             tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
             durs = [d for m in _DUR_TOKEN_RE.finditer(tail) if (d := _dur_match_to_minutes(m)) <= 900]
             if durs:
-                per_step.append(sum(durs) if re.search(r"\b(?:another|additional|further|then)\b", tail, re.I) else max(durs))
+                per_step.append(sum(durs) if re.search(r"\b(?:another|additional|further|then|more)\b", tail, re.I) else max(durs))
 
     cook_m = obj.get("cook_minutes")
     if per_step:
@@ -355,6 +355,18 @@ def normalize_omni_aliases(obj: Any) -> Any:
     return obj
 
 
+def normalize_broken_pdf_fractions(text: str) -> str:
+    """Repair broken PDF Unicode fraction-slash (U+2044) linebreaks and fused mixed fractions."""
+    if not text or "⁄" not in text:
+        return text
+    out = re.sub(r"(\d+)\s*⁄\s*\n+(##\s*Ingredients\s*\n+)(\d+)\b", r"\2\1⁄\3", text)
+    out = re.sub(r"(\d+)\s*⁄\s*\n+(\d+)\b", r"\1⁄\2", out)
+    out = re.sub(r"\b(\d+)([1357])⁄([248])\b", r"\1 \2/\3", out)
+    out = re.sub(r"\b(\d+)([12])⁄(3)\b", r"\1 \2/\3", out)
+    out = re.sub(r"(\d+)⁄(\d+)", r"\1/\2", out)
+    return out
+
+
 _MEAT_FAT_RE = re.compile(
     r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatine?)\b",
     re.I,
@@ -369,11 +381,11 @@ _PLANT_DAIRY_PREFIX_RE = re.compile(
 )
 _EGG_HONEY_RE = re.compile(r"\b(?:eggs?|egg\s+yolks?|egg\s+whites?|honey|mayonnaise)\b", re.I)
 _GLUTEN_RE = re.compile(
-    r"\b(?:wheat\s+flour|all[- ]purpose\s+flour|plain\s+flour|bread\s+flour|cake\s+flour|pastry\s+flour|strong\s+white\s+flour|self[- ]raising\s+flour|self[- ]rising\s+flour|00\s+flour|semolina|puff\s+pastry|shortcrust\s+pastry|phyllo|filo|pasta|spaghetti|macaroni|penne|fettuccine|linguine|tagliatelle|lasagne|orzo|breadcrumbs|panko|barley|rye\s+flour|couscous|bulgur|farro|spelt|freekeh|seitan|soy\s+sauce|udon|ramen)\b",
+    r"\b(?:wheat\s+flour|all[- ]purpose\s+flour|plain\s+flour|bread\s+flour|cake\s+flour|pastry\s+flour|strong\s+white\s+flour|self[- ]raising\s+flour|self[- ]rising\s+flour|00\s+flour|semolina|puff\s+pastry|shortcrust\s+pastry|phyllo|filo|pasta|spaghetti|macaroni|penne|fettuccine|linguine|tagliatelle|lasagn[ae]|orzo|rigatoni|ditalini|ziti|fusilli|farfalle|orecchiette|tortellini|tortelloni|ravioli|bucatini|pappardelle|rotini|cannelloni|manicotti|jumbo\s+shells|pasta\s+shells|gnocchi|brioche|ciabatta|baguette|focaccia|sourdough|challah|croutons?|saltines?|flour\s+tortillas?|breadcrumbs|panko|barley|rye\s+flour|couscous|bulgur|farro|spelt|freekeh|seitan|soy\s+sauce|udon|ramen)\b",
     re.I,
 )
 _GLUTEN_EXEMPT_RE = re.compile(
-    r"\b(?:gluten[- ]free|tamari|optional|or\s+|rice\s+pasta|corn\s+pasta|chickpea\s+pasta|bean\s+pasta|buckwheat|to\s+serve)\b",
+    r"\b(?:gluten[- ]free|tamari|optional|or\s+|rice\s+pasta|corn\s+pasta|chickpea\s+pasta|bean\s+pasta|buckwheat|cannelloni\s+beans?|cauliflower\s+gnocchi|ricotta\s+gnocchi|to\s+serve|for\s+serving)\b",
     re.I,
 )
 _NUT_RE = re.compile(
