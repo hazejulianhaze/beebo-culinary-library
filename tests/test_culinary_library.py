@@ -316,6 +316,9 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_times({"cook_minutes": 25, "passive_minutes": None, "method_steps": [{"text": "Roast 15 minutes."}, {"text": "Bake 25 minutes."}, {"text": "Bake another 10 minutes."}]})["cook_minutes"] == 50
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Let cool and sit for approximately 20 minutes."}]})["passive_minutes"] == 20
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Will keep overnight in the fridge."}]})["passive_minutes"] is None
+    assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Simmer for 8–10 hours."}]})["cook_minutes"] == 600
+    assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Let sit for 10 to 20 minutes."}]})["passive_minutes"] == 20
+    assert reconcile_omni_times({"cook_minutes": 7, "passive_minutes": None, "method_steps": [{"text": "Boil for 1 hour, then continue simmering for 20 minutes."}]})["cook_minutes"] == 80
 
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
@@ -401,8 +404,15 @@ def test_omni_alias_and_dietary_reconciliation():
     assert "hands_off_time" not in norm and "total_time" not in norm
     assert validate_structure_card_omni_payload(norm)[0] is True
 
-    norm_int = normalize_omni_aliases({**base, "hands_off_time": 90})
-    assert norm_int["passive_minutes"] == 90
+    norm_int = normalize_omni_aliases({**base, "hands_off_time": 90, "elapsed_minutes": 216000})
+    assert norm_int["passive_minutes"] == 90 and "elapsed_minutes" not in norm_int
+
+    nut_dish = reconcile_omni_dietary_flags({
+        **base,
+        "dietary_flags": dict(base["dietary_flags"]),
+        "ingredient_groups": [{"group": None, "items": ["1 cup peanut oil"]}],
+    })
+    assert nut_dish["dietary_flags"]["nut_free"] is False
 
     fish_dish = reconcile_omni_dietary_flags({
         **base,

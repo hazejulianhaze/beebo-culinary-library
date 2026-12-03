@@ -35,7 +35,7 @@ DIETARY_FLAG_KEYS = (
 )
 
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|roast|simmer|boil|braise|grill|broil|fry|saut[eé]|steam|smoke|cook|toast|brown|sear|poach)\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?)\b",
     re.I,
 )
 _DUR_TOKEN_RE = re.compile(
@@ -43,7 +43,7 @@ _DUR_TOKEN_RE = re.compile(
     re.I,
 )
 _SKIP_COOK_SENT_RE = re.compile(
-    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|if\s+using|microwave|reheat|keep\s+for|keeps?\s+for|store\s+for|freeze\s+for|up\s+to\s+\d+\s+(?:days?|weeks?|months?))\b",
+    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|if\s+using|microwave|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
     re.I,
 )
 _STORAGE_SENT_RE = re.compile(
@@ -51,7 +51,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    r"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|soak|steep|cool|dehydrate)\b[^.\n]{0,80}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)|\b(overnight)\b)",
+    r"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|soak|steep|cool|dehydrate|let\s+sit|stand|infuse)\b[^.\n]{0,80}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)|\b(overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -145,17 +145,17 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
                 continue
             tail = cut[mv.start():]
             tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
-            durs = [d for m in _DUR_TOKEN_RE.finditer(tail) if (d := _dur_match_to_minutes(m)) <= 480]
+            durs = [d for m in _DUR_TOKEN_RE.finditer(tail) if (d := _dur_match_to_minutes(m)) <= 900]
             if durs:
                 per_step.append(sum(durs) if re.search(r"\b(?:another|additional|further|then)\b", tail, re.I) else max(durs))
 
     cook_m = obj.get("cook_minutes")
     if per_step:
         tot = sum(per_step)
-        est = tot if tot <= 600 else max(per_step)
+        est = tot if tot <= 900 else max(per_step)
         if cook_m is None and not re.search(r"\bno[- ]cook\b", txt_all, re.I):
             obj["cook_minutes"] = est
-        elif isinstance(cook_m, int) and est <= 600 and cook_m < est and (est - cook_m >= 5) and (cook_m < max(per_step) or cook_m <= est * 0.7):
+        elif isinstance(cook_m, int) and est <= 900 and cook_m < est and (est - cook_m >= 5) and (cook_m < max(per_step) or cook_m <= est * 0.7):
             obj["cook_minutes"] = est
 
     passive_mins: list[int] = []
@@ -330,10 +330,12 @@ def normalize_omni_aliases(obj: Any) -> Any:
         ("active_minutes", "prep_minutes"),
         ("hands_on_minutes", "prep_minutes"),
         ("preparation_minutes", "prep_minutes"),
+        ("effort_minutes", "prep_minutes"),
         ("hands_on_time", "prep_minutes"),
         ("active_time", "prep_minutes"),
         ("prep_time", "prep_minutes"),
         ("preparation_time", "prep_minutes"),
+        ("effort_time", "prep_minutes"),
         ("bake_minutes", "cook_minutes"),
         ("baking_minutes", "cook_minutes"),
         ("cooking_minutes", "cook_minutes"),
@@ -348,7 +350,7 @@ def normalize_omni_aliases(obj: Any) -> Any:
             val = obj.pop(src_k)
             if obj.get(dst_k) is None and isinstance(val, int) and not isinstance(val, bool):
                 obj[dst_k] = val
-    for drop_k in ("total_minutes", "total_time", "notes"):
+    for drop_k in ("total_minutes", "total_time", "elapsed_minutes", "elapsed_time", "notes"):
         obj.pop(drop_k, None)
     return obj
 
@@ -374,6 +376,14 @@ _GLUTEN_EXEMPT_RE = re.compile(
     r"\b(?:gluten[- ]free|tamari|optional|or\s+|rice\s+pasta|corn\s+pasta|chickpea\s+pasta|bean\s+pasta|buckwheat|to\s+serve)\b",
     re.I,
 )
+_NUT_RE = re.compile(
+    r"\b(?:almonds?|walnuts?|pecans?|hazelnuts?|pistachios?|cashews?|macadamias?|pine\s+nuts?|peanuts?|peanut\s+oil|chestnuts?|brazil\s+nuts?|praline|marzipan)\b",
+    re.I,
+)
+_NUT_EXEMPT_RE = re.compile(
+    r"\b(?:water\s+chestnuts?|nut[- ]free|optional|or\s+|to\s+serve)\b",
+    re.I,
+)
 
 
 def reconcile_omni_dietary_flags(obj: dict) -> dict:
@@ -392,6 +402,8 @@ def reconcile_omni_dietary_flags(obj: dict) -> dict:
                 continue
             if not _GLUTEN_EXEMPT_RE.search(low) and _GLUTEN_RE.search(low):
                 df["gluten_free"] = False
+            if not _NUT_EXEMPT_RE.search(low) and _NUT_RE.search(low):
+                df["nut_free"] = False
             if re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy)\b", low):
                 continue
             if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant|white\s+rabbit|duck\s+egg)\b", "", low)):
