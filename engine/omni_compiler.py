@@ -35,7 +35,7 @@ DIETARY_FLAG_KEYS = (
 )
 
 _ACTIVE_DUR_RE = re.compile(
-    r"\b(?:bake|roast|simmer|boil|braise|grill|broil|fry|saut[eé]|steam|smoke|cook)\b[^.\n]{0,70}?\b(\d+)\s*(?:to\s*(\d+)\s*)?(minutes?|mins?|hours?|hrs?)\b",
+    r"\b(?:bake|roast|simmer|boil|braise|grill|broil|fry|saut[eé]|steam|smoke|cook)\b[^.\n]{0,100}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)",
     re.I,
 )
 _MICROWAVE_PREP_RE = re.compile(
@@ -43,7 +43,7 @@ _MICROWAVE_PREP_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    r"\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|soak|steep|cool|overnight)\b[^.\n]{0,60}?(?:(\d+)\s*(?:to\s*(\d+)\s*)?(minutes?|mins?|hours?|hrs?))?",
+    r"\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|soak|steep|cool|dehydrate|overnight)\b[^.\n]{0,60}?(?:(\d+)\s*(?:to\s*(\d+)\s*)?(minutes?|mins?|hours?|hrs?))?",
     re.I,
 )
 
@@ -112,15 +112,20 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
     )
     txt = step_txt.strip() or source_body
     micro_spans = [m.span() for m in _MICROWAVE_PREP_RE.finditer(txt)]
-    active_mins = [
-        _to_minutes(m.group(1), m.group(2), m.group(3))
-        for m in _ACTIVE_DUR_RE.finditer(txt)
-        if not any(ms[0] <= m.start() <= ms[1] for ms in micro_spans)
-    ]
+    active_mins: list[int] = []
+    for m in _ACTIVE_DUR_RE.finditer(txt):
+        if any(ms[0] <= m.start() <= ms[1] for ms in micro_spans):
+            continue
+        if m.group(1):
+            active_mins.append(_to_minutes(m.group(1), m.group(2), m.group(3)))
+        elif m.group(4):
+            active_mins.append(_to_minutes(m.group(4), None, m.group(5)))
+        else:
+            active_mins.append(60)
     cook_m = obj.get("cook_minutes")
     if active_mins:
         main_cook = max(active_mins)
-        if isinstance(cook_m, int) and cook_m <= 3 and main_cook >= 8:
+        if isinstance(cook_m, int) and main_cook <= 600 and cook_m < main_cook:
             obj["cook_minutes"] = main_cook
         elif cook_m is None and not re.search(r"\bno[- ]cook\b", txt, re.I):
             obj["cook_minutes"] = main_cook
@@ -304,7 +309,7 @@ def normalize_omni_aliases(obj: Any) -> Any:
 
 
 _MEAT_FAT_RE = re.compile(
-    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatin)\b",
+    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatine?)\b",
     re.I,
 )
 _DAIRY_RE = re.compile(
@@ -316,10 +321,18 @@ _PLANT_DAIRY_PREFIX_RE = re.compile(
     re.I,
 )
 _EGG_HONEY_RE = re.compile(r"\b(?:eggs?|egg\s+yolks?|egg\s+whites?|honey|mayonnaise)\b", re.I)
+_GLUTEN_RE = re.compile(
+    r"\b(?:wheat\s+flour|all[- ]purpose\s+flour|plain\s+flour|bread\s+flour|cake\s+flour|pastry\s+flour|strong\s+white\s+flour|self[- ]raising\s+flour|self[- ]rising\s+flour|00\s+flour|semolina|puff\s+pastry|shortcrust\s+pastry|phyllo|filo|pasta|spaghetti|macaroni|penne|fettuccine|linguine|tagliatelle|lasagne|orzo|breadcrumbs|panko|barley|rye\s+flour|couscous|bulgur|farro|spelt|freekeh|seitan|soy\s+sauce|udon|ramen)\b",
+    re.I,
+)
+_GLUTEN_EXEMPT_RE = re.compile(
+    r"\b(?:gluten[- ]free|tamari|optional|or\s+|rice\s+pasta|corn\s+pasta|chickpea\s+pasta|bean\s+pasta|buckwheat|to\s+serve)\b",
+    re.I,
+)
 
 
 def reconcile_omni_dietary_flags(obj: dict) -> dict:
-    """Reconcile `dietary_flags` against non-optional animal/dairy/egg ingredients."""
+    """Reconcile `dietary_flags` against non-optional animal/dairy/egg/gluten ingredients."""
     if not isinstance(obj, dict):
         return obj
     df = obj.get("dietary_flags")
@@ -330,7 +343,11 @@ def reconcile_omni_dietary_flags(obj: dict) -> dict:
             continue
         for raw_item in grp.get("items") or []:
             low = str(raw_item or "").strip().lower()
-            if not low or re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy)\b", low):
+            if not low:
+                continue
+            if not _GLUTEN_EXEMPT_RE.search(low) and _GLUTEN_RE.search(low):
+                df["gluten_free"] = False
+            if re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy)\b", low):
                 continue
             if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant|white\s+rabbit|duck\s+egg)\b", "", low)):
                 df["vegetarian"] = False

@@ -310,6 +310,9 @@ def test_omni_compiler_options_and_time_reconciliation():
     }
     out = reconcile_omni_times(obj)
     assert out["cook_minutes"] == 14
+    assert reconcile_omni_times({"cook_minutes": 5, "passive_minutes": None, "method_steps": [{"text": "Sauté 5 minutes, then simmer for 60 minutes."}]})["cook_minutes"] == 60
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Bake for 15–18 minutes."}]})["cook_minutes"] == 18
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Simmer for an hour."}]})["cook_minutes"] == 60
 
 
 def test_layout_zippers_and_leading_zero_normalization():
@@ -406,8 +409,17 @@ def test_omni_alias_and_dietary_reconciliation():
     exempt_dish = reconcile_omni_dietary_flags({
         **base,
         "dietary_flags": dict(base["dietary_flags"]),
-        "ingredient_groups": [{"group": None, "items": ["1/4 tsp cream of tartar", "1 head butter lettuce", "10 White Rabbit candies"]}],
+        "ingredient_groups": [{"group": None, "items": ["1/4 tsp cream of tartar", "1 head butter lettuce", "10 White Rabbit candies", "2 tbsp tamari", "1 tbsp gluten-free soy sauce"]}],
     })
     assert exempt_dish["dietary_flags"]["vegetarian"] is True
     assert exempt_dish["dietary_flags"]["dairy_free"] is True
     assert exempt_dish["dietary_flags"]["vegan"] is True
+    assert exempt_dish["dietary_flags"]["gluten_free"] is True
+
+    gel_gluten = reconcile_omni_dietary_flags({
+        **base,
+        "dietary_flags": dict(base["dietary_flags"]),
+        "ingredient_groups": [{"group": None, "items": ["3 × 2g gelatine sheets", "300g couscous", "30 ml soy sauce"]}],
+    })
+    assert gel_gluten["dietary_flags"]["vegetarian"] is False
+    assert gel_gluten["dietary_flags"]["gluten_free"] is False
