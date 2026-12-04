@@ -327,8 +327,11 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert normalize_broken_pdf_fractions("63⁄4 cups sugar") == "6 3/4 cups sugar"
     assert normalize_broken_pdf_fractions("3⁄\n1⁄\n1⁄\n## Ingredients\n4 cup almonds\n2 cup peppers\n4 cup oil") == "## Ingredients\n3/4 cup almonds\n1/2 cup peppers\n1/4 cup oil"
     assert normalize_broken_pdf_fractions("1⁄ teaspoon red pepper flakes\n4\n1⁄ cup fresh mint\n2") == "1/4 teaspoon red pepper flakes\n1/2 cup fresh mint"
+    assert normalize_broken_pdf_fractions("3⁄ cup (100 g) plus 1⁄ cup (65 g) flour\n4\n2") == "3/4 cup (100 g) plus 1/2 cup (65 g) flour"
+    assert normalize_broken_pdf_fractions("1⁄ bunch (11⁄ ounces/43 g) parsley\n2\n2") == "1/2 bunch (1 1/2 ounces/43 g) parsley"
     assert "1/1" not in normalize_broken_pdf_fractions("1⁄ cup herbs\n\n1. Make the bean spread")
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Prove at room temperature for 30–60 minutes."}]})["passive_minutes"] == 60
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Pour into molds and let set in the refrigerator for at least 3 hours."}]})["passive_minutes"] == 180
 
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
@@ -414,8 +417,10 @@ def test_omni_alias_and_dietary_reconciliation():
     assert "hands_off_time" not in norm and "total_time" not in norm
     assert validate_structure_card_omni_payload(norm)[0] is True
 
-    norm_int = normalize_omni_aliases({**base, "hands_off_time": 90, "elapsed_minutes": 216000})
-    assert norm_int["passive_minutes"] == 90 and "elapsed_minutes" not in norm_int
+    norm_int = normalize_omni_aliases({**base, "hands_off_time": 90, "elapsed_minutes": 216000, "storage": "5 days in the refrigerator"})
+    assert norm_int["passive_minutes"] == 90 and "elapsed_minutes" not in norm_int and "storage" not in norm_int
+    norm_set = normalize_omni_aliases({**base, "setting_time": 180, "storage_notes": "Keep chilled"})
+    assert norm_set["passive_minutes"] == 180 and "storage_notes" not in norm_set
 
     nut_dish = reconcile_omni_dietary_flags({
         **base,

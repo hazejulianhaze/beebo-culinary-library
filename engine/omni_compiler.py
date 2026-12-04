@@ -51,7 +51,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    r"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|let\s+sit|stand|infuse)\b[^.\n]{0,80}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)|\b(overnight)\b)",
+    r"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{0,80}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)|\b(overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -316,6 +316,8 @@ def normalize_omni_aliases(obj: Any) -> Any:
         ("cooling_minutes", "passive_minutes"),
         ("soaking_minutes", "passive_minutes"),
         ("steeping_minutes", "passive_minutes"),
+        ("setting_minutes", "passive_minutes"),
+        ("setting_time", "passive_minutes"),
         ("hands_off_time", "passive_minutes"),
         ("inactive_time", "passive_minutes"),
         ("resting_time", "passive_minutes"),
@@ -350,7 +352,7 @@ def normalize_omni_aliases(obj: Any) -> Any:
             val = obj.pop(src_k)
             if obj.get(dst_k) is None and isinstance(val, int) and not isinstance(val, bool):
                 obj[dst_k] = val
-    for drop_k in ("total_minutes", "total_time", "elapsed_minutes", "elapsed_time", "notes"):
+    for drop_k in ("total_minutes", "total_time", "elapsed_minutes", "elapsed_time", "notes", "storage", "storage_notes", "storage_time"):
         obj.pop(drop_k, None)
     return obj
 
@@ -414,14 +416,19 @@ def normalize_broken_pdf_fractions(text: str) -> str:
         ln = out_lines[i]
         if re.search(r"\d+\s*⁄(?!\d)", ln):
             j = i + 1
-            while j < m and not out_lines[j].strip():
-                j += 1
-            if j < m and re.fullmatch(r"[2348]", out_lines[j].strip()):
-                denom = out_lines[j].strip()
-                ln = re.sub(r"(\d+)\s*⁄(?!\d)", rf"\1⁄{denom}", ln, count=1)
-                final_lines.append(ln)
-                i = j + 1
-                continue
+            while re.search(r"\d+\s*⁄(?!\d)", ln):
+                k = j
+                while k < m and not out_lines[k].strip():
+                    k += 1
+                if k < m and re.fullmatch(r"[2348]", out_lines[k].strip()):
+                    denom = out_lines[k].strip()
+                    ln = re.sub(r"(\d+)\s*⁄(?!\d)", rf"\1⁄{denom}", ln, count=1)
+                    j = k + 1
+                else:
+                    break
+            final_lines.append(ln)
+            i = j
+            continue
         final_lines.append(ln)
         i += 1
 
