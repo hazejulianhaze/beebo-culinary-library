@@ -332,6 +332,17 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert "1/1" not in normalize_broken_pdf_fractions("1⁄ cup herbs\n\n1. Make the bean spread")
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Prove at room temperature for 30–60 minutes."}]})["passive_minutes"] == 60
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Pour into molds and let set in the refrigerator for at least 3 hours."}]})["passive_minutes"] == 180
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Roast for 2½ hours."}]})["cook_minutes"] == 150
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Slowcook it for 4 ½ hours."}]})["cook_minutes"] == 270
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Simmer for 1 to 1½ hours."}]})["cook_minutes"] == 90
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Cook for a minute."}]})["cook_minutes"] == 1
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Rest for ½ hour."}]})["passive_minutes"] == 30
+    assert reconcile_omni_times({
+        "cook_minutes": None,
+        "passive_minutes": None,
+        "ingredient_groups": [{"group": None, "items": ["1½ cups chickpeas, soaked overnight"]}],
+        "method_steps": [{"text": "Simmer 45 minutes."}],
+    })["passive_minutes"] == 480
 
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
@@ -487,4 +498,8 @@ def test_omni_alias_and_dietary_reconciliation():
     assert find_missing_qty_unit_pairs(
         src_masked,
         {**base, "ingredient_groups": [{"group": None, "items": ["½ yellow onion", "½ cinnamon stick", "½ cup diced apple", "1 teaspoon baking soda"]}]},
+    ) == []
+    assert find_missing_qty_unit_pairs(
+        "1\n1/2 tablespoons soup",
+        {**base, "ingredient_groups": [{"group": None, "items": ["1 1/2 tablespoons soup"]}]},
     ) == []

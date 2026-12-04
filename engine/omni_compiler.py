@@ -34,12 +34,14 @@ DIETARY_FLAG_KEYS = (
     "vegetarian",
 )
 
+_FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
+_DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?)\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?)\b",
     re.I,
 )
 _DUR_TOKEN_RE = re.compile(
-    r"(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)",
+    rf"(?:\b({_DUR_NUM_PAT})\s*(?:to|[–\-])\s*({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour|minute)\b)",
     re.I,
 )
 _SKIP_COOK_SENT_RE = re.compile(
@@ -51,7 +53,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    r"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{0,80}?(?:\b(\d+)\s*(?:to|[–\-])\s*(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour)\b)|\b(overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{{0,80}}?(?:\b({_DUR_NUM_PAT})\s*(?:to|[–\-])\s*({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour|minute)\b)|\b(overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -110,9 +112,25 @@ def validate_structure_card_omni_payload(obj: Any) -> tuple[bool, str]:
     return True, "ok"
 
 
+def _parse_dur_num(s: str) -> float:
+    s = s.strip()
+    for ch, val in _FRAC_VALS.items():
+        if ch in s:
+            whole = s.replace(ch, "").strip()
+            return (float(whole) if whole else 0.0) + val
+    if " " in s and "/" in s:
+        w, f = s.split(None, 1)
+        a, b = f.split("/", 1)
+        return float(w) + float(a) / float(b)
+    if "/" in s:
+        a, b = s.split("/", 1)
+        return float(a) / float(b)
+    return float(s)
+
+
 def _to_minutes(num_s: str, num2_s: str | None, unit_s: str) -> int:
-    val = int(num2_s) if num2_s else int(num_s)
-    return val * 60 if unit_s.lower().startswith("h") else val
+    val = _parse_dur_num(num2_s) if num2_s else _parse_dur_num(num_s)
+    return round(val * 60) if unit_s.lower().startswith("h") else round(val)
 
 
 def _dur_match_to_minutes(m: re.Match[str]) -> int:
@@ -120,7 +138,7 @@ def _dur_match_to_minutes(m: re.Match[str]) -> int:
         return _to_minutes(m.group(1), m.group(2), m.group(3))
     if m.group(4):
         return _to_minutes(m.group(4), None, m.group(5))
-    return 60
+    return 60 if m.group(7).lower().startswith("h") else 1
 
 
 def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
@@ -168,6 +186,14 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
         main_passive = max(passive_mins)
         if main_passive >= 15:
             obj["passive_minutes"] = main_passive
+    if obj.get("passive_minutes") is None:
+        for grp in obj.get("ingredient_groups") or []:
+            if isinstance(grp, dict) and any(
+                re.search(r"\b(?:soaked|marinated|brined|chilled|refrigerated)\s+overnight\b", str(it), re.I)
+                for it in (grp.get("items") or [])
+            ):
+                obj["passive_minutes"] = 480
+                break
     return obj
 
 
@@ -569,6 +595,7 @@ def extract_qty_unit_pairs(text: str) -> dict[tuple[str, str], int]:
 def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
     """Return missing `(qty, unit)` pairs from ingredient-led source lines not present in `obj`."""
     norm_src = normalize_broken_pdf_fractions(source_body or "")
+    norm_src = re.sub(r"(\b\d+)\s*\n+\s*(\d+/\d+|[¼½¾⅓⅔⅛⅜⅝⅞])\b", r"\1 \2", norm_src)
     src_pairs: dict[tuple[str, str], int] = {}
     for raw_ln in norm_src.splitlines():
         if _EQUIP_SIZE_LINE_RE.search(raw_ln) or len(raw_ln.split()) > 12:
