@@ -325,6 +325,10 @@ def test_omni_compiler_options_and_time_reconciliation():
     from engine.omni_compiler import normalize_broken_pdf_fractions
     assert normalize_broken_pdf_fractions("1⁄\n## Ingredients\n2 cup butter") == "## Ingredients\n1/2 cup butter"
     assert normalize_broken_pdf_fractions("63⁄4 cups sugar") == "6 3/4 cups sugar"
+    assert normalize_broken_pdf_fractions("3⁄\n1⁄\n1⁄\n## Ingredients\n4 cup almonds\n2 cup peppers\n4 cup oil") == "## Ingredients\n3/4 cup almonds\n1/2 cup peppers\n1/4 cup oil"
+    assert normalize_broken_pdf_fractions("1⁄ teaspoon red pepper flakes\n4\n1⁄ cup fresh mint\n2") == "1/4 teaspoon red pepper flakes\n1/2 cup fresh mint"
+    assert "1/1" not in normalize_broken_pdf_fractions("1⁄ cup herbs\n\n1. Make the bean spread")
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Prove at room temperature for 30–60 minutes."}]})["passive_minutes"] == 60
 
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
