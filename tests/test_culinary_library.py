@@ -469,3 +469,22 @@ def test_omni_alias_and_dietary_reconciliation():
     })
     assert gel_gluten["dietary_flags"]["vegetarian"] is False
     assert gel_gluten["dietary_flags"]["gluten_free"] is False
+
+    from engine.omni_compiler import find_missing_qty_unit_pairs
+    src_masked = "½ yellow onion\n½ cinnamon stick\n½ cup diced apple\n1 teaspoon baking soda\nCook 10 min."
+    assert find_missing_qty_unit_pairs(
+        src_masked,
+        {**base, "ingredient_groups": [{"group": None, "items": ["½ yellow onion", "½ cinnamon stick", "⅓ cup diced apple", "1 teaspoon baking soda"]}]},
+    ) == ["1/2cup"]
+    assert find_missing_qty_unit_pairs(
+        src_masked,
+        {**base, "ingredient_groups": [{"group": None, "items": ["½ yellow onion", "½ cinnamon stick", "½ cup diced apple", "1 bay leaf"]}]},
+    ) == ["1tsp"]
+    assert find_missing_qty_unit_pairs(
+        "1 cup heavy cream\n1 pint jar or airtight container\nChill 10 min.",
+        {**base, "ingredient_groups": [{"group": None, "items": ["1 cup heavy cream"]}], "equipment": ["jar"]},
+    ) == []
+    assert find_missing_qty_unit_pairs(
+        src_masked,
+        {**base, "ingredient_groups": [{"group": None, "items": ["½ yellow onion", "½ cinnamon stick", "½ cup diced apple", "1 teaspoon baking soda"]}]},
+    ) == []

@@ -503,3 +503,89 @@ def reconcile_omni_dietary_flags(obj: dict) -> dict:
     if df.get("vegan") and not df.get("vegetarian"):
         df["vegan"] = False
     return obj
+
+
+_EQUIP_SIZE_LINE_RE = re.compile(
+    r"\b(?:pint|quart|cup)[- ]?(?:sized\s+)?(?:mason\s+|canning\s+|glass\s+)?(?:jars?|containers?|bowls?|dishes?|pans?|tins?|molds?)\b",
+    re.I,
+)
+_VULGAR_FRACS = {
+    "¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3",
+    "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8",
+}
+_UNIT_MAP = {
+    "g": "g", "gr": "g", "gm": "g", "gms": "g", "gram": "g", "grams": "g",
+    "kg": "kg", "kilogram": "kg", "kilograms": "kg", "mg": "mg",
+    "ml": "ml", "milliliter": "ml", "milliliters": "ml",
+    "millilitre": "ml", "millilitres": "ml", "cl": "cl", "dl": "dl",
+    "l": "l", "liter": "l", "liters": "l", "litre": "l", "litres": "l",
+    "oz": "oz", "ounce": "oz", "ounces": "oz",
+    "lb": "lb", "lbs": "lb", "pound": "lb", "pounds": "lb",
+    "cup": "cup", "cups": "cup",
+    "tbsp": "tbsp", "tbsps": "tbsp", "tablespoon": "tbsp", "tablespoons": "tbsp",
+    "tsp": "tsp", "tsps": "tsp", "teaspoon": "tsp", "teaspoons": "tsp",
+    "quart": "qt", "quarts": "qt", "pint": "pt", "pints": "pt",
+}
+_QTY_UNIT_PAIR_RE = re.compile(
+    r"(?P<qty>\d+[^\S\n]+\d+[/⁄]\d+|\d+[/⁄]\d+|(?:\d+[^\S\n]*)?[¼½¾⅓⅔⅛⅜⅝⅞]|\d+(?:[.,]\d+)?)"
+    r"\s*[-–]?\s*(?P<u1>fl\.?\s*oz|" + "|".join(sorted(_UNIT_MAP, key=len, reverse=True)) + r")(?![A-Za-z])",
+    re.I,
+)
+_ING_LEAD_PAIR_RE = re.compile(
+    r"^\s*(?:[-*•]\s*)?(?:\d+[^\S\n]+\d+[/⁄]\d+|\d+[/⁄]\d+|(?:\d+[^\S\n]*)?[¼½¾⅓⅔⅛⅜⅝⅞]|\d+(?:[.,]\d+)?)\s*(?:[-–]\s*\d+)?\s*(?:fl\.?\s*oz|" + "|".join(sorted(_UNIT_MAP, key=len, reverse=True)) + r")\b",
+    re.I,
+)
+
+
+def _canon_qty_token(raw_q: str) -> str:
+    q = raw_q.strip()
+    for vf, ascii_f in _VULGAR_FRACS.items():
+        if vf in q:
+            q = q.replace(vf, f" {ascii_f}").strip()
+    q = re.sub(r"\s+", " ", q).replace("⁄", "/")
+    if " " in q and "/" in q:
+        whole_s, frac_s = q.split(" ", 1)
+        num_s, den_s = frac_s.split("/", 1)
+        if whole_s.isdigit() and num_s.isdigit() and den_s.isdigit() and int(den_s) > 0:
+            return f"{int(whole_s) * int(den_s) + int(num_s)}/{int(den_s)}"
+    if q.isdigit():
+        return q.lstrip("0") or ""
+    return q
+
+
+def extract_qty_unit_pairs(text: str) -> dict[tuple[str, str], int]:
+    """Return multiset of `(canonical_qty, canonical_unit)` pairs in `text`."""
+    counts: dict[tuple[str, str], int] = {}
+    for m in _QTY_UNIT_PAIR_RE.finditer(text or ""):
+        q = _canon_qty_token(m.group("qty"))
+        if not q:
+            continue
+        u_raw = re.sub(r"[\s.]+", " ", m.group("u1").lower()).strip()
+        u = "fl_oz" if u_raw.startswith("fl") else _UNIT_MAP.get(u_raw, u_raw)
+        counts[(q, u)] = counts.get((q, u), 0) + 1
+    return counts
+
+
+def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
+    """Return missing `(qty, unit)` pairs from ingredient-led source lines not present in `obj`."""
+    norm_src = normalize_broken_pdf_fractions(source_body or "")
+    src_pairs: dict[tuple[str, str], int] = {}
+    for raw_ln in norm_src.splitlines():
+        if _EQUIP_SIZE_LINE_RE.search(raw_ln) or len(raw_ln.split()) > 12:
+            continue
+        if _ING_LEAD_PAIR_RE.match(raw_ln):
+            for pair, cnt in extract_qty_unit_pairs(raw_ln).items():
+                src_pairs[pair] = src_pairs.get(pair, 0) + cnt
+    if not src_pairs:
+        return []
+    out_parts = [str(obj.get("headnote") or ""), str(obj.get("yield_raw") or "")]
+    for grp in obj.get("ingredient_groups") or []:
+        if isinstance(grp, dict):
+            if grp.get("group"):
+                out_parts.append(str(grp["group"]))
+            out_parts.extend(str(it) for it in (grp.get("items") or []))
+    for st in obj.get("method_steps") or []:
+        out_parts.append(str(st.get("text") if isinstance(st, dict) else st))
+    out_parts.extend(str(e) for e in (obj.get("equipment") or []))
+    got_pairs = extract_qty_unit_pairs(normalize_broken_pdf_fractions("\n".join(out_parts)))
+    return [f"{q}{u}" for (q, u), v in src_pairs.items() if got_pairs.get((q, u), 0) < v]
