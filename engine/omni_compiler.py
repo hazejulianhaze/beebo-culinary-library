@@ -55,7 +55,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{{0,80}}?(?:\b({_DUR_NUM_PAT})\s*(?:to|[–\-])\s*({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour|minute)\b)|\b(overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{{0,80}}?(?:\b({_DUR_NUM_PAT})\s*(?:to|[–\-])\s*({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour|minute)\b)|\b(overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -611,9 +611,11 @@ _ING_QTY_DUP_RE = re.compile(
 
 
 def _norm_dedup_key(ln: str) -> str:
-    s = unicodedata.normalize("NFKC", ln).strip().lower()
+    s = ln
     for vf, af in _VULGAR_FRACS.items():
-        s = s.replace(vf, f" {af} ")
+        if vf in s:
+            s = re.sub(rf"(?<=\d){vf}", f" {af}", s).replace(vf, af)
+    s = unicodedata.normalize("NFKC", s).strip().lower()
     s = s.replace("⁄", "/")
     s = re.sub(r"^[•*\-–—·▪◦>\s]+", "", s)
     return re.sub(r"\s+", " ", s).strip()
@@ -648,14 +650,19 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
 
     out_lines: list[str] = []
     seen_in_section: set[str] = set()
+    recent_bare_hdrs: set[str] = set()
     for idx, ln in enumerate(lines):
         if idx in drop_idxs:
             continue
         s = ln.strip()
         if _SUBSECTION_HDR_RE.match(s):
-            seen_in_section.clear()
+            hdr_norm = re.sub(r"^#{1,4}\s+", "", s).strip().lower()
+            if hdr_norm not in recent_bare_hdrs:
+                seen_in_section.clear()
             out_lines.append(ln)
             continue
+        if s and not s.startswith("#") and len(s) <= 40 and not re.search(r"\d", s):
+            recent_bare_hdrs.add(s.lower())
         nk = _norm_dedup_key(ln)
         if len(nk) >= 12 and _ING_QTY_DUP_RE.search(s):
             if nk in seen_in_section:
@@ -665,9 +672,26 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
     return "\n".join(out_lines)
 
 
+_STEP_NON_VERB_UNITS = r"(?:cups?|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lb|lbs|pounds?|g|grams?|kg|ml|l|liters?|litres?|quarts?|pints?|cloves?|sticks?|cans?|packages?|slices?|heads?|bunches?|large|medium|small|whole|fresh|dried|inch|inches|cm|mm|x|by)\b"
+_UNPUNCT_STEP_RE = re.compile(
+    rf"^([^\S\n]*)(\d{{1,2}})([^\S\n]+)(?!{_STEP_NON_VERB_UNITS})([A-Z][a-z\-]+,?(?:[^\S\n]+\S+){{5,}})",
+    re.M,
+)
+_FOOTNOTE_MARKER_RE = re.compile(r"[^\S\n]*\[\*\d+\]")
+
+
+def normalize_step_and_footnote_markers(text: str) -> str:
+    """Punctuate unpunctuated numbered step lines (`1 To render...` -> `1. To render...`) and
+    strip bracketed footnote markers (`[*2]`) before quantity-guard validation."""
+    if not text:
+        return text
+    out = _FOOTNOTE_MARKER_RE.sub("", text)
+    return _UNPUNCT_STEP_RE.sub(r"\1\2.\3\4", out)
+
+
 def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
     """Return missing `(qty, unit)` pairs from ingredient-led source lines not present in `obj`."""
-    norm_src = dedup_ocr_duplicate_lines(normalize_broken_pdf_fractions(source_body or ""))
+    norm_src = normalize_step_and_footnote_markers(dedup_ocr_duplicate_lines(normalize_broken_pdf_fractions(source_body or "")))
     src_pairs: dict[tuple[str, str], int] = {}
     for raw_ln in norm_src.splitlines():
         if _EQUIP_SIZE_LINE_RE.search(raw_ln) or len(raw_ln.split()) > 12:

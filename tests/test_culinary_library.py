@@ -348,6 +348,7 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Set a timer for 14 minutes."}]})["cook_minutes"] == 14
     assert reconcile_omni_times({"cook_minutes": 10, "passive_minutes": None, "method_steps": [{"text": "Boil 10 minutes. Char for 5 minutes."}]})["cook_minutes"] == 15
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "MAKE AHEAD The dip can be refrigerated overnight."}]})["passive_minutes"] is None
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Cover and let it ferment for 24 to 36 hours."}]})["passive_minutes"] == 2160
 
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
@@ -515,4 +516,8 @@ def test_omni_alias_and_dietary_reconciliation():
     assert find_missing_qty_unit_pairs(
         "3 Tbsp ﬂaky sea salt\n## Ingredients\n3 Tbsp flaky sea salt\n1 cup tomatoes",
         {**base, "ingredient_groups": [{"group": None, "items": ["3 Tbsp flaky sea salt", "1 cup tomatoes"]}]},
+    ) == []
+    assert find_missing_qty_unit_pairs(
+        "195 grams (1½ cups) flour\n195 grams (1 1/2 cups) flour\nCaramel\n120 grams (½ cup) cream\n### Caramel\n120 grams (1/2 cup) cream",
+        {**base, "ingredient_groups": [{"group": None, "items": ["195 grams (1½ cups) flour", "120 grams (½ cup) cream"]}]},
     ) == []
