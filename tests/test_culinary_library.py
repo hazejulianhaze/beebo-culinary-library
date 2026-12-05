@@ -343,6 +343,11 @@ def test_omni_compiler_options_and_time_reconciliation():
         "ingredient_groups": [{"group": None, "items": ["1½ cups chickpeas, soaked overnight"]}],
         "method_steps": [{"text": "Simmer 45 minutes."}],
     })["passive_minutes"] == 480
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Bake for 1 to 1/4 hours."}]})["cook_minutes"] == 60
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Cook for 2/4 hours."}]})["cook_minutes"] == 240
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Set a timer for 14 minutes."}]})["cook_minutes"] == 14
+    assert reconcile_omni_times({"cook_minutes": 10, "passive_minutes": None, "method_steps": [{"text": "Boil 10 minutes. Char for 5 minutes."}]})["cook_minutes"] == 15
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "MAKE AHEAD The dip can be refrigerated overnight."}]})["passive_minutes"] is None
 
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "FOR 8–10", "servings_min": None, "servings_max": None})["servings_min"] == 8
@@ -506,4 +511,8 @@ def test_omni_alias_and_dietary_reconciliation():
     assert find_missing_qty_unit_pairs(
         "See page 335\n½ cup fresh berries\nSERVES 4\n¼ cup oil",
         {**base, "ingredient_groups": [{"group": None, "items": ["½ cup fresh berries", "¼ cup oil"]}]},
+    ) == []
+    assert find_missing_qty_unit_pairs(
+        "3 Tbsp ﬂaky sea salt\n## Ingredients\n3 Tbsp flaky sea salt\n1 cup tomatoes",
+        {**base, "ingredient_groups": [{"group": None, "items": ["3 Tbsp flaky sea salt", "1 cup tomatoes"]}]},
     ) == []

@@ -3,7 +3,9 @@ dynamic context-window selector, and deterministic time reconciler.
 """
 from __future__ import annotations
 
+import math
 import re
+import unicodedata
 from typing import Any
 
 OMNI_SCHEMA_VERSION = "v3.2.1"
@@ -37,7 +39,7 @@ DIETARY_FLAG_KEYS = (
 _FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?)\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?)\b",
     re.I,
 )
 _DUR_TOKEN_RE = re.compile(
@@ -49,7 +51,7 @@ _SKIP_COOK_SENT_RE = re.compile(
     re.I,
 )
 _STORAGE_SENT_RE = re.compile(
-    r"\b(?:keeps?|store|stored|leftovers?|freezes?\s+well|may\s+be\s+stored|will\s+keep)\b",
+    r"\b(?:keeps?|store|stored|leftovers?|freezes?\s+well|may\s+be\s+stored|will\s+keep|make\s+ahead\b[^.\n]{0,60}\b(?:refrigerat\w*|stor\w*|kept|keep|freez\w*))\b",
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
@@ -123,13 +125,16 @@ def _parse_dur_num(s: str) -> float:
         a, b = f.split("/", 1)
         return float(w) + float(a) / float(b)
     if "/" in s:
-        a, b = s.split("/", 1)
-        return float(a) / float(b)
+        a_s, b_s = s.split("/", 1)
+        a_i, b_i = int(a_s), int(b_s)
+        if a_i >= 2 and b_i > a_i and math.gcd(a_i, b_i) > 1:
+            return float(b_i)
+        return float(a_i) / float(b_i)
     return float(s)
 
 
 def _to_minutes(num_s: str, num2_s: str | None, unit_s: str) -> int:
-    val = _parse_dur_num(num2_s) if num2_s else _parse_dur_num(num_s)
+    val = max(_parse_dur_num(num_s), _parse_dur_num(num2_s)) if num2_s else _parse_dur_num(num_s)
     return round(val * 60) if unit_s.lower().startswith("h") else round(val)
 
 
@@ -598,9 +603,71 @@ def extract_qty_unit_pairs(text: str) -> dict[tuple[str, str], int]:
     return counts
 
 
+_SUBSECTION_HDR_RE = re.compile(r"^(?:#{3,4}\s+\S|for\s+the\s+\S|to\s+(?:serve|finish|assemble|garnish)\b)", re.I)
+_ING_QTY_DUP_RE = re.compile(
+    r"(?:\d|[¼½¾⅓⅔⅛⅜⅝⅞]).*\b(?:cup|cups|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lb|lbs|pounds?|g|grams?|kg|ml|milliliters?|l|liters?|quarts?|pints?|cloves?|sticks?|cans?|packages?|slices?|heads?|bunches?)\b",
+    re.I,
+)
+
+
+def _norm_dedup_key(ln: str) -> str:
+    s = unicodedata.normalize("NFKC", ln).strip().lower()
+    for vf, af in _VULGAR_FRACS.items():
+        s = s.replace(vf, f" {af} ")
+    s = s.replace("⁄", "/")
+    s = re.sub(r"^[•*\-–—·▪◦>\s]+", "", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def dedup_ocr_duplicate_lines(norm_text: str) -> str:
+    """Remove upstream OCR duplicate ingredient lines (same-section NFKC duplicates) and
+    repeated >=3-line contiguous blocks, without stripping distinct subcomponent ingredients."""
+    if not norm_text:
+        return norm_text
+    lines = norm_text.splitlines()
+    non_empty = [(idx, _norm_dedup_key(ln)) for idx, ln in enumerate(lines) if ln.strip()]
+    drop_idxs: set[int] = set()
+    seen_blocks: set[tuple[str, str, str]] = set()
+    pos = 0
+    while pos <= len(non_empty) - 3:
+        key3 = (non_empty[pos][1], non_empty[pos + 1][1], non_empty[pos + 2][1])
+        if all(len(x) >= 6 for x in key3) and key3 in seen_blocks:
+            drop_idxs.update((non_empty[pos][0], non_empty[pos + 1][0], non_empty[pos + 2][0]))
+            pos += 3
+            while pos < len(non_empty):
+                prev_k3 = (non_empty[pos - 2][1], non_empty[pos - 1][1], non_empty[pos][1])
+                if prev_k3 in seen_blocks:
+                    drop_idxs.add(non_empty[pos][0])
+                    pos += 1
+                else:
+                    break
+            continue
+        if all(len(x) >= 6 for x in key3):
+            seen_blocks.add(key3)
+        pos += 1
+
+    out_lines: list[str] = []
+    seen_in_section: set[str] = set()
+    for idx, ln in enumerate(lines):
+        if idx in drop_idxs:
+            continue
+        s = ln.strip()
+        if _SUBSECTION_HDR_RE.match(s):
+            seen_in_section.clear()
+            out_lines.append(ln)
+            continue
+        nk = _norm_dedup_key(ln)
+        if len(nk) >= 12 and _ING_QTY_DUP_RE.search(s):
+            if nk in seen_in_section:
+                continue
+            seen_in_section.add(nk)
+        out_lines.append(ln)
+    return "\n".join(out_lines)
+
+
 def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
     """Return missing `(qty, unit)` pairs from ingredient-led source lines not present in `obj`."""
-    norm_src = normalize_broken_pdf_fractions(source_body or "")
+    norm_src = dedup_ocr_duplicate_lines(normalize_broken_pdf_fractions(source_body or ""))
     src_pairs: dict[tuple[str, str], int] = {}
     for raw_ln in norm_src.splitlines():
         if _EQUIP_SIZE_LINE_RE.search(raw_ln) or len(raw_ln.split()) > 12:
