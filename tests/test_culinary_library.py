@@ -432,6 +432,10 @@ def test_omni_alias_and_dietary_reconciliation():
     assert norm_int["passive_minutes"] == 90 and "elapsed_minutes" not in norm_int and "storage" not in norm_int
     norm_set = normalize_omni_aliases({**base, "setting_time": 180, "storage_notes": "Keep chilled"})
     assert norm_set["passive_minutes"] == 180 and "storage_notes" not in norm_set
+    norm_wait = normalize_omni_aliases({**base, "wait_time": "2-3 weeks"})
+    assert "wait_time" not in norm_wait and norm_wait["passive_minutes"] is None
+    norm_ferm = normalize_omni_aliases({**base, "fermentation_minutes": 1440})
+    assert norm_ferm["passive_minutes"] == 1440 and "fermentation_minutes" not in norm_ferm
 
     nut_dish = reconcile_omni_dietary_flags({
         **base,
