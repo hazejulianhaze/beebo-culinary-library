@@ -601,7 +601,6 @@ def extract_qty_unit_pairs(text: str) -> dict[tuple[str, str], int]:
 def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
     """Return missing `(qty, unit)` pairs from ingredient-led source lines not present in `obj`."""
     norm_src = normalize_broken_pdf_fractions(source_body or "")
-    norm_src = re.sub(r"(\b\d+)\s*\n+\s*(\d+/\d+|[¼½¾⅓⅔⅛⅜⅝⅞])\b", r"\1 \2", norm_src)
     src_pairs: dict[tuple[str, str], int] = {}
     for raw_ln in norm_src.splitlines():
         if _EQUIP_SIZE_LINE_RE.search(raw_ln) or len(raw_ln.split()) > 12:

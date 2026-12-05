@@ -504,6 +504,6 @@ def test_omni_alias_and_dietary_reconciliation():
         {**base, "ingredient_groups": [{"group": None, "items": ["½ yellow onion", "½ cinnamon stick", "½ cup diced apple", "1 teaspoon baking soda"]}]},
     ) == []
     assert find_missing_qty_unit_pairs(
-        "1\n1/2 tablespoons soup",
-        {**base, "ingredient_groups": [{"group": None, "items": ["1 1/2 tablespoons soup"]}]},
+        "See page 335\n½ cup fresh berries\nSERVES 4\n¼ cup oil",
+        {**base, "ingredient_groups": [{"group": None, "items": ["½ cup fresh berries", "¼ cup oil"]}]},
     ) == []
