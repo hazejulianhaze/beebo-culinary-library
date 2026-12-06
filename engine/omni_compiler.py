@@ -594,6 +594,77 @@ _ING_LEAD_PAIR_RE = re.compile(
 )
 
 
+def _count_src_line_hits(nk: str, norm_src_lns: list[str]) -> int:
+    if not nk:
+        return 0
+    hits = 0
+    for ln_k in norm_src_lns:
+        if nk == ln_k or (len(nk) >= 12 and nk in ln_k):
+            hits += 1
+        elif len(nk) >= 10 and abs(len(nk) - len(ln_k)) <= 4 and difflib.SequenceMatcher(None, nk, ln_k).ratio() >= 0.85:
+            hits += 1
+    return hits
+
+
+def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
+    """Drop intra-group LLM duplicates, exact duplicate named groups, and items in
+    `group: null` that duplicate an item in a named subgroup when `src_hits <= 1`."""
+    if not isinstance(obj, dict):
+        return obj
+    grps = obj.get("ingredient_groups")
+    if not isinstance(grps, list) or not grps:
+        return obj
+    norm_src_lns = [_norm_dedup_key(ln) for ln in (source_body or "").splitlines() if ln.strip()]
+    seen_named: set[tuple[str, tuple[str, ...]]] = set()
+    deduped_grps: list[dict] = []
+    for g in grps:
+        if not isinstance(g, dict):
+            continue
+        gname = g.get("group")
+        raw_items = g.get("items") or []
+        seen_in_g: dict[str, int] = {}
+        items = []
+        for it in raw_items:
+            s_it = str(it)
+            nk = _norm_dedup_key(s_it)
+            if nk and seen_in_g.get(nk, 0) >= 1 and _count_src_line_hits(nk, norm_src_lns) <= seen_in_g[nk]:
+                continue
+            items.append(it)
+            if nk:
+                seen_in_g[nk] = seen_in_g.get(nk, 0) + 1
+        g_clean = {**g, "items": items}
+        if isinstance(gname, str) and gname.strip():
+            sig = (gname.strip().lower(), tuple(_norm_dedup_key(str(it)) for it in items if str(it).strip()))
+            if sig in seen_named:
+                continue
+            seen_named.add(sig)
+        deduped_grps.append(g_clean)
+    named_keys = {
+        _norm_dedup_key(str(it))
+        for g in deduped_grps
+        if isinstance(g.get("group"), str) and g["group"].strip()
+        for it in (g.get("items") or [])
+        if str(it).strip()
+    }
+    if named_keys and any(not (isinstance(g.get("group"), str) and g["group"].strip()) for g in deduped_grps):
+        final_grps: list[dict] = []
+        for g in deduped_grps:
+            gname = g.get("group")
+            if isinstance(gname, str) and gname.strip():
+                final_grps.append(g)
+                continue
+            kept_items = [
+                it for it in (g.get("items") or [])
+                if not ((nk := _norm_dedup_key(str(it))) and nk in named_keys and _count_src_line_hits(nk, norm_src_lns) <= 1)
+            ]
+            if kept_items:
+                final_grps.append({**g, "items": kept_items})
+        if final_grps:
+            deduped_grps = final_grps
+    obj["ingredient_groups"] = deduped_grps
+    return obj
+
+
 def _canon_qty_token(raw_q: str) -> str:
     q = raw_q.strip()
     for vf, ascii_f in _VULGAR_FRACS.items():
