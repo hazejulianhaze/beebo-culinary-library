@@ -319,6 +319,8 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Simmer for 8–10 hours."}]})["cook_minutes"] == 600
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Let sit for 10 to 20 minutes."}]})["passive_minutes"] == 20
     assert reconcile_omni_times({"cook_minutes": 1440, "passive_minutes": 1440, "method_steps": [{"text": "Bake 30 minutes. Chill 24 hours."}]})["cook_minutes"] == 30
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Place over a medium-high heat for 15 minutes. Cook for 1 hour and 45 minutes."}]})["cook_minutes"] == 120
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Laisser mijoter 18 à 20 minutes."}]})["cook_minutes"] == 20
 
     from engine.omni_compiler import find_missing_qty_unit_pairs, normalize_broken_pdf_fractions
     assert normalize_broken_pdf_fractions("1 .1 lb (500 g) beef") == "1.1 lb (500 g) beef"

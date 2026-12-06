@@ -39,13 +39,16 @@ DIETARY_FLAG_KEYS = (
 _FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?)\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat)\b",
     re.I,
 )
-_DUR_TOKEN_RE = re.compile(
-    rf"(?:\b({_DUR_NUM_PAT})\s*(?:to|[–\-])\s*({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour|minute)\b)",
-    re.I,
+_DUR_UNIT_PAT = (
+    rf"(?:\b(?P<ch>{_DUR_NUM_PAT})\s*(?:hours?|hrs?|heures?)\s*(?:(?:and|,)\s*)?(?P<cm>{_DUR_NUM_PAT})\s*(?:minutes?|mins?)\b"
+    rf"|\b(?P<r1>{_DUR_NUM_PAT})\s*(?:to|à|[–\-])\s*(?P<r2>{_DUR_NUM_PAT})\s*(?P<ru>minutes?|mins?|hours?|hrs?|heures?)\b"
+    rf"|\b(?P<s1>{_DUR_NUM_PAT})\s*(?P<su>minutes?|mins?|hours?|hrs?|heures?)\b"
+    rf"|\b(?P<a1>an?)\s+(?P<au>hour|minute)\b)"
 )
+_DUR_TOKEN_RE = re.compile(_DUR_UNIT_PAT, re.I)
 _SKIP_COOK_SENT_RE = re.compile(
     r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|(?:for|to\s+make)\s+(?:mini\s+)?(?:cupcakes|muffins)|alternatively|microwave\b[^.\n]{0,50}\b(?:seconds?|1\s+minute|until\s+(?:melted|softened|warm)|to\s+(?:melt|soften|warm))|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
     re.I,
@@ -55,7 +58,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{{0,80}}?(?:\b({_DUR_NUM_PAT})\s*(?:to|[–\-])\s*({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b({_DUR_NUM_PAT})\s*(minutes?|mins?|hours?|hrs?)\b|\b(an?)\s+(hour|minute)\b)|\b(overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -139,11 +142,14 @@ def _to_minutes(num_s: str, num2_s: str | None, unit_s: str) -> int:
 
 
 def _dur_match_to_minutes(m: re.Match[str]) -> int:
-    if m.group(1):
-        return _to_minutes(m.group(1), m.group(2), m.group(3))
-    if m.group(4):
-        return _to_minutes(m.group(4), None, m.group(5))
-    return 60 if m.group(7).lower().startswith("h") else 1
+    gd = m.groupdict()
+    if gd.get("ch"):
+        return round(_parse_dur_num(gd["ch"]) * 60 + _parse_dur_num(gd["cm"]))
+    if gd.get("r1"):
+        return _to_minutes(gd["r1"], gd["r2"], gd["ru"])
+    if gd.get("s1"):
+        return _to_minutes(gd["s1"], None, gd["su"])
+    return 60 if (gd.get("au") or "").lower().startswith("h") else 1
 
 
 def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
@@ -194,7 +200,7 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
         if _STORAGE_SENT_RE.search(sent):
             continue
         for m in _PASSIVE_DUR_RE.finditer(sent):
-            passive_mins.append(480 if m.group(8) else _dur_match_to_minutes(m))
+            passive_mins.append(480 if m.group("ov") else _dur_match_to_minutes(m))
     if obj.get("passive_minutes") is None and passive_mins:
         main_passive = max(passive_mins)
         if main_passive >= 15:
@@ -608,12 +614,24 @@ _ING_LEAD_PAIR_RE = re.compile(
 def _count_src_line_hits(nk: str, norm_src_lns: list[str]) -> int:
     if not nk:
         return 0
+    toks_nk = re.findall(r"[a-z0-9/]+", nk)
     hits = 0
     for ln_k in norm_src_lns:
         if nk == ln_k or (len(nk) >= 12 and nk in ln_k):
             hits += 1
-        elif len(nk) >= 10 and abs(len(nk) - len(ln_k)) <= 4 and difflib.SequenceMatcher(None, nk, ln_k).ratio() >= 0.85:
+            continue
+        toks_ln = re.findall(r"[a-z0-9/]+", ln_k)
+        if toks_nk and toks_nk == toks_ln:
             hits += 1
+        elif len(toks_nk) >= 3 and len(toks_nk) == len(toks_ln):
+            diffs = [(a, b) for a, b in zip(toks_nk, toks_ln) if a != b]
+            if (
+                len(diffs) == 1
+                and len(diffs[0][0]) >= 4
+                and len(diffs[0][1]) >= 4
+                and difflib.SequenceMatcher(None, diffs[0][0], diffs[0][1]).ratio() >= 0.75
+            ):
+                hits += 1
     return hits
 
 
