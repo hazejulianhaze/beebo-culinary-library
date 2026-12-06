@@ -47,7 +47,7 @@ _DUR_TOKEN_RE = re.compile(
     re.I,
 )
 _SKIP_COOK_SENT_RE = re.compile(
-    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|microwave|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
+    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|microwave\b[^.\n]{0,50}\b(?:seconds?|1\s+minute|until\s+(?:melted|softened|warm)|to\s+(?:melt|soften|warm))|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
     re.I,
 )
 _STORAGE_SENT_RE = re.compile(
@@ -395,87 +395,98 @@ def normalize_omni_aliases(obj: Any) -> Any:
     return obj
 
 
+_ASCII_GLUED_UNIT_PAT = r"(?:cups?|tbsp\.?|tsp\.?|tablespoons?|teaspoons?|oz\.?|ounces?|lb\.?|lbs\.?|pounds?|quarts?|qts?\.?|pints?|pts?\.?|inches?|in\.|cm|mm|kg|g|ml|l|sticks?|cloves?|cans?|slices?|bags?|bottles?|jars?|bunches?|heads?|sprigs?)\b"
+_ASCII_GLUED_MIXED_RE = re.compile(
+    rf"(?<!\d)(?<!/)([1-9])(1/2|1/3|2/3|1/4|3/4|1/8|3/8|5/8|7/8)(?=\s*[-–]?\s*{_ASCII_GLUED_UNIT_PAT}|\s*\()",
+    re.I,
+)
+
+
 def normalize_broken_pdf_fractions(text: str) -> str:
     """Repair broken PDF Unicode fraction-slash (U+2044) stacked numerators, trailing
-    denominators, linebreaks, and fused mixed fractions."""
-    if not text or "⁄" not in text:
+    denominators, linebreaks, and fused mixed fractions (Unicode & ASCII)."""
+    if not text:
         return text
-    lines = text.splitlines()
-    out_lines: list[str] = []
-    i, n = 0, len(lines)
-    while i < n:
-        if re.fullmatch(r"\d+\s*⁄", lines[i].strip()):
-            nums: list[str] = []
-            j = i
-            while j < n:
-                s = lines[j].strip()
-                if not s:
-                    j += 1
-                    continue
-                m_num = re.fullmatch(r"(\d+)\s*⁄", s)
-                if m_num:
-                    nums.append(m_num.group(1))
-                    j += 1
-                else:
-                    break
-            if len(nums) >= 2:
-                hdr_line = None
-                k = j
-                while k < n and not lines[k].strip():
-                    k += 1
-                if k < n and re.fullmatch(r"##\s*Ingredients", lines[k].strip(), re.I):
-                    hdr_line = lines[k]
-                    k += 1
-                denom_idxs: list[int] = []
-                m_idx = k
-                while m_idx < n and len(denom_idxs) < len(nums):
-                    s = lines[m_idx].strip()
+    out = text
+    if "⁄" in out:
+        lines = out.splitlines()
+        out_lines: list[str] = []
+        i, n = 0, len(lines)
+        while i < n:
+            if re.fullmatch(r"\d+\s*⁄", lines[i].strip()):
+                nums: list[str] = []
+                j = i
+                while j < n:
+                    s = lines[j].strip()
                     if not s:
-                        m_idx += 1
+                        j += 1
                         continue
-                    if re.match(r"^[2348]\b(?!\s*[⁄.])", s):
-                        denom_idxs.append(m_idx)
-                        m_idx += 1
+                    m_num = re.fullmatch(r"(\d+)\s*⁄", s)
+                    if m_num:
+                        nums.append(m_num.group(1))
+                        j += 1
                     else:
                         break
-                if len(denom_idxs) == len(nums):
-                    if hdr_line is not None:
-                        out_lines.append(hdr_line)
-                    for num, di in zip(nums, denom_idxs):
-                        out_lines.append(f"{num}⁄{lines[di].strip()}")
-                    i = denom_idxs[-1] + 1
-                    continue
-        out_lines.append(lines[i])
-        i += 1
+                if len(nums) >= 2:
+                    hdr_line = None
+                    k = j
+                    while k < n and not lines[k].strip():
+                        k += 1
+                    if k < n and re.fullmatch(r"##\s*Ingredients", lines[k].strip(), re.I):
+                        hdr_line = lines[k]
+                        k += 1
+                    denom_idxs: list[int] = []
+                    m_idx = k
+                    while m_idx < n and len(denom_idxs) < len(nums):
+                        s = lines[m_idx].strip()
+                        if not s:
+                            m_idx += 1
+                            continue
+                        if re.match(r"^[2348]\b(?!\s*[⁄.])", s):
+                            denom_idxs.append(m_idx)
+                            m_idx += 1
+                        else:
+                            break
+                    if len(denom_idxs) == len(nums):
+                        if hdr_line is not None:
+                            out_lines.append(hdr_line)
+                        for num, di in zip(nums, denom_idxs):
+                            out_lines.append(f"{num}⁄{lines[di].strip()}")
+                        i = denom_idxs[-1] + 1
+                        continue
+            out_lines.append(lines[i])
+            i += 1
 
-    final_lines: list[str] = []
-    i, m = 0, len(out_lines)
-    while i < m:
-        ln = out_lines[i]
-        if re.search(r"\d+\s*⁄(?!\d)", ln):
-            j = i + 1
-            while re.search(r"\d+\s*⁄(?!\d)", ln):
-                k = j
-                while k < m and not out_lines[k].strip():
-                    k += 1
-                if k < m and re.fullmatch(r"[2348]", out_lines[k].strip()):
-                    denom = out_lines[k].strip()
-                    ln = re.sub(r"(\d+)\s*⁄(?!\d)", rf"\1⁄{denom}", ln, count=1)
-                    j = k + 1
-                else:
-                    break
+        final_lines: list[str] = []
+        i, m = 0, len(out_lines)
+        while i < m:
+            ln = out_lines[i]
+            if re.search(r"\d+\s*⁄(?!\d)", ln):
+                j = i + 1
+                while re.search(r"\d+\s*⁄(?!\d)", ln):
+                    k = j
+                    while k < m and not out_lines[k].strip():
+                        k += 1
+                    if k < m and re.fullmatch(r"[2348]", out_lines[k].strip()):
+                        denom = out_lines[k].strip()
+                        ln = re.sub(r"(\d+)\s*⁄(?!\d)", rf"\1⁄{denom}", ln, count=1)
+                        j = k + 1
+                    else:
+                        break
+                final_lines.append(ln)
+                i = j
+                continue
             final_lines.append(ln)
-            i = j
-            continue
-        final_lines.append(ln)
-        i += 1
+            i += 1
 
-    out = "\n".join(final_lines)
-    out = re.sub(r"(\d+)\s*⁄\s*\n+(##\s*Ingredients\s*\n+)([2348])\b(?!\s*[⁄.])", r"\2\1⁄\3", out)
-    out = re.sub(r"(\d+)\s*⁄\s*\n+([2348])\b(?!\s*[⁄.])", r"\1⁄\2", out)
-    out = re.sub(r"\b(\d+)([1357])⁄([248])\b", r"\1 \2/\3", out)
-    out = re.sub(r"\b(\d+)([12])⁄(3)\b", r"\1 \2/\3", out)
-    out = re.sub(r"(\d+)⁄(\d+)", r"\1/\2", out)
+        out = "\n".join(final_lines)
+        out = re.sub(r"(\d+)\s*⁄\s*\n+(##\s*Ingredients\s*\n+)([2348])\b(?!\s*[⁄.])", r"\2\1⁄\3", out)
+        out = re.sub(r"(\d+)\s*⁄\s*\n+([2348])\b(?!\s*[⁄.])", r"\1⁄\2", out)
+        out = re.sub(r"\b(\d+)([1357])⁄([248])\b", r"\1 \2/\3", out)
+        out = re.sub(r"\b(\d+)([12])⁄(3)\b", r"\1 \2/\3", out)
+        out = re.sub(r"(\d+)⁄(\d+)", r"\1/\2", out)
+    if "/" in out:
+        out = _ASCII_GLUED_MIXED_RE.sub(r"\1 \2", out)
     return out
 
 
