@@ -262,7 +262,7 @@ def reunite_detached_amounts_column(text: str) -> tuple[str, bool]:
         else:
             break
 
-    if len(amounts) < 3:
+    if len(amounts) < 2:
         return text, False
 
     ing_indices = [
@@ -505,7 +505,7 @@ _NUT_RE = re.compile(
     re.I,
 )
 _NUT_EXEMPT_RE = re.compile(
-    r"\b(?:water\s+chestnuts?|nut[- ]free|optional|or\s+|to\s+serve)\b",
+    r"\b(?:water\s+chestnuts?|chestnut\s+mushrooms?|nut[- ]free|optional|or\s+|to\s+serve)\b",
     re.I,
 )
 
@@ -606,7 +606,7 @@ def extract_qty_unit_pairs(text: str) -> dict[tuple[str, str], int]:
 
 _SUBSECTION_HDR_RE = re.compile(r"^(?:#{3,4}\s+\S|for\s+the\s+\S|to\s+(?:serve|finish|assemble|garnish)\b)", re.I)
 _ING_QTY_DUP_RE = re.compile(
-    r"(?:\d|[¼½¾⅓⅔⅛⅜⅝⅞]).*\b(?:cup|cups|tbsp|tsp|tablespoons?|teaspoons?|oz|ounces?|lb|lbs|pounds?|g|grams?|kg|ml|milliliters?|l|liters?|quarts?|pints?|cloves?|sticks?|cans?|packages?|slices?|heads?|bunches?)\b",
+    r"(?:\d|[¼½¾⅓⅔⅛⅜⅝⅞])(?:.*(?:\b(?:cup|cups|tbsp\.?|tsp\.?|tablespoons?|teaspoons?|oz\.?|ounces?|lb\.?|lbs\.?|pounds?|g|grams?|kg|ml|milliliters?|l|liters?|quarts?|pints?|cloves?|sticks?|cans?|packages?|slices?|heads?|bunches?|eggs?)\b|\s[TtCc]\.))",
     re.I,
 )
 
@@ -634,7 +634,7 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
     pos = 0
     while pos <= len(non_empty) - 3:
         key3 = (non_empty[pos][1], non_empty[pos + 1][1], non_empty[pos + 2][1])
-        if all(len(x) >= 6 for x in key3) and key3 in seen_blocks:
+        if all(len(x) >= 4 for x in key3) and key3 in seen_blocks:
             drop_idxs.update((non_empty[pos][0], non_empty[pos + 1][0], non_empty[pos + 2][0]))
             pos += 3
             while pos < len(non_empty):
@@ -645,7 +645,7 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
                 else:
                     break
             continue
-        if all(len(x) >= 6 for x in key3):
+        if all(len(x) >= 4 for x in key3):
             seen_blocks.add(key3)
         pos += 1
 

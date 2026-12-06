@@ -522,3 +522,11 @@ def test_omni_alias_and_dietary_reconciliation():
         {**base, "ingredient_groups": [{"group": None, "items": ["195 grams (1½ cups) flour", "120 grams (½ cup) cream"]}]},
     ) == []
     assert normalize_omni_aliases({"prep_minutes": None, "proc_minutes": 15}) == {"prep_minutes": 15}
+    assert reconcile_omni_dietary_flags(
+        {
+            "dietary_flags": {"dairy_free": True, "gluten_free": True, "nut_free": True, "spicy": False, "vegan": True, "vegetarian": True},
+            "ingredient_groups": [{"group": None, "items": ["½ lb chestnut mushrooms"]}],
+        }
+    )["dietary_flags"]["nut_free"] is True
+    from engine.omni_compiler import dedup_ocr_duplicate_lines
+    assert dedup_ocr_duplicate_lines("1 egg\n6 C. water\n2 t. cornstarch\n1 egg\n6 C. water\n2 t. cornstarch") == "1 egg\n6 C. water\n2 t. cornstarch"
