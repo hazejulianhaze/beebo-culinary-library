@@ -47,7 +47,7 @@ _DUR_TOKEN_RE = re.compile(
     re.I,
 )
 _SKIP_COOK_SENT_RE = re.compile(
-    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|cupcakes|mini\s+muffins|alternatively|microwave\b[^.\n]{0,50}\b(?:seconds?|1\s+minute|until\s+(?:melted|softened|warm)|to\s+(?:melt|soften|warm))|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
+    r"\b(?:variation|meanwhile|at\s+the\s+same\s+time|(?:for|to\s+make)\s+(?:mini\s+)?(?:cupcakes|muffins)|alternatively|microwave\b[^.\n]{0,50}\b(?:seconds?|1\s+minute|until\s+(?:melted|softened|warm)|to\s+(?:melt|soften|warm))|reheat|(?:keep|keeps|store|stored|lasts?|freeze|freezes?)\s+(?:for\s+)?(?:up\s+to\s+)?\d+\s+(?:days?|weeks?|months?)|in\s+advance)\b",
     re.I,
 )
 _STORAGE_SENT_RE = re.compile(
@@ -170,7 +170,15 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
             tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
             durs = [d for m in _DUR_TOKEN_RE.finditer(tail) if (d := _dur_match_to_minutes(m)) <= 900]
             if durs:
-                per_step.append(sum(durs) if re.search(r"\b(?:another|additional|further|then|more)\b", tail, re.I) else max(durs))
+                per_step.append(
+                    sum(durs)
+                    if re.search(
+                        r"\b(?:another|additional|further|then|more|flip\w*[^.\n]{0,40}\band\s+(?:broil|bake|cook|grill|sear|fry|roast)|turn\w*[^.\n]{0,40}\band\s+(?:broil|bake|cook|grill|sear|fry|roast))\b",
+                        tail,
+                        re.I,
+                    )
+                    else max(durs)
+                )
 
     cook_m = obj.get("cook_minutes")
     if per_step:
