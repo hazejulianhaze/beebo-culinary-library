@@ -373,6 +373,7 @@ def normalize_omni_aliases(obj: Any) -> Any:
         ("hands_on_time", "prep_minutes"),
         ("active_time", "prep_minutes"),
         ("prep_time", "prep_minutes"),
+        ("proc_minutes", "prep_minutes"),
         ("preparation_time", "prep_minutes"),
         ("effort_time", "prep_minutes"),
         ("bake_minutes", "cook_minutes"),

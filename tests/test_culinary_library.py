@@ -521,3 +521,4 @@ def test_omni_alias_and_dietary_reconciliation():
         "195 grams (1½ cups) flour\n195 grams (1 1/2 cups) flour\nCaramel\n120 grams (½ cup) cream\n### Caramel\n120 grams (1/2 cup) cream",
         {**base, "ingredient_groups": [{"group": None, "items": ["195 grams (1½ cups) flour", "120 grams (½ cup) cream"]}]},
     ) == []
+    assert normalize_omni_aliases({"prep_minutes": None, "proc_minutes": 15}) == {"prep_minutes": 15}
