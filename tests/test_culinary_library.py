@@ -318,6 +318,14 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Will keep overnight in the fridge."}]})["passive_minutes"] is None
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Simmer for 8–10 hours."}]})["cook_minutes"] == 600
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Let sit for 10 to 20 minutes."}]})["passive_minutes"] == 20
+    assert reconcile_omni_times({"cook_minutes": 1440, "passive_minutes": 1440, "method_steps": [{"text": "Bake 30 minutes. Chill 24 hours."}]})["cook_minutes"] == 30
+
+    from engine.omni_compiler import find_missing_qty_unit_pairs, normalize_broken_pdf_fractions
+    assert normalize_broken_pdf_fractions("1 .1 lb (500 g) beef") == "1.1 lb (500 g) beef"
+    assert find_missing_qty_unit_pairs(
+        "1/4 teaspoon turmeric 2 duck eggs, hard-boiled, cut into slices (optional)\nCook.",
+        {"ingredient_groups": [{"group": None, "items": ["2 duck eggs"]}], "method_steps": [{"text": "Cook."}]},
+    ) == ["1/4tsp"]
     assert reconcile_omni_times({"cook_minutes": 7, "passive_minutes": None, "method_steps": [{"text": "Boil for 1 hour, then continue simmering for 20 minutes."}]})["cook_minutes"] == 80
     assert reconcile_omni_times({"cook_minutes": 6, "passive_minutes": None, "method_steps": [{"text": "Add Parmesan rinds, if using, and simmer for 45 minutes."}]})["cook_minutes"] == 45
     assert reconcile_omni_times({"cook_minutes": 10, "passive_minutes": None, "method_steps": [{"text": "Bake for 10 minutes, stir, and bake 10 minutes more."}]})["cook_minutes"] == 20

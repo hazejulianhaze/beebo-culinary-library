@@ -207,6 +207,15 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
             ):
                 obj["passive_minutes"] = 480
                 break
+    cook_now = obj.get("cook_minutes")
+    pass_now = obj.get("passive_minutes")
+    if isinstance(cook_now, int) and cook_now > 900 and isinstance(pass_now, int) and pass_now >= cook_now:
+        if per_step:
+            tot = sum(per_step)
+            est = tot if tot <= 900 else max(per_step)
+            obj["cook_minutes"] = est if est <= 900 else None
+        else:
+            obj["cook_minutes"] = None
     return obj
 
 
@@ -495,6 +504,8 @@ def normalize_broken_pdf_fractions(text: str) -> str:
         out = re.sub(r"(\d+)⁄(\d+)", r"\1/\2", out)
     if "/" in out:
         out = _ASCII_GLUED_MIXED_RE.sub(r"\1 \2", out)
+    if " ." in out:
+        out = re.sub(r"(?<!\d)(\d+)\s+\.(\d+)(?=\s*(?:lb|lbs|oz|kg|g|ml|l|cups?|tbsp|tsp)\b)", r"\1.\2", out, flags=re.I)
     return out
 
 
@@ -784,13 +795,23 @@ def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
     """Return missing `(qty, unit)` pairs from ingredient-led source lines not present in `obj`."""
     norm_src = normalize_step_and_footnote_markers(dedup_ocr_duplicate_lines(normalize_broken_pdf_fractions(source_body or "")))
     src_pairs: dict[tuple[str, str], int] = {}
+    long_ing_pairs: set[tuple[str, str]] = set()
     for raw_ln in norm_src.splitlines():
-        if _EQUIP_SIZE_LINE_RE.search(raw_ln) or len(raw_ln.split()) > 12:
+        if _EQUIP_SIZE_LINE_RE.search(raw_ln):
             continue
-        if _ING_LEAD_PAIR_RE.match(raw_ln):
+        wc = len(raw_ln.split())
+        if wc <= 12 and _ING_LEAD_PAIR_RE.match(raw_ln):
             for pair, cnt in extract_qty_unit_pairs(raw_ln).items():
                 src_pairs[pair] = src_pairs.get(pair, 0) + cnt
-    if not src_pairs:
+        elif (
+            13 <= wc <= 20
+            and re.match(r"^\s*(?:[-*•]\s*)?(?:\d+|[¼½¾⅓⅔⅛⅜⅝⅞])", raw_ln)
+            and not re.search(r"[.!?][)\"”’]?\s+[A-Z]", raw_ln)
+            and not re.match(r"^\s*\d+\s+[A-Z]['’]", raw_ln)
+        ):
+            for pair in extract_qty_unit_pairs(raw_ln):
+                long_ing_pairs.add(pair)
+    if not src_pairs and not long_ing_pairs:
         return []
     out_parts = [str(obj.get("headnote") or ""), str(obj.get("yield_raw") or "")]
     for grp in obj.get("ingredient_groups") or []:
@@ -802,4 +823,10 @@ def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
         out_parts.append(str(st.get("text") if isinstance(st, dict) else st))
     out_parts.extend(str(e) for e in (obj.get("equipment") or []))
     got_pairs = extract_qty_unit_pairs(normalize_broken_pdf_fractions("\n".join(out_parts)))
-    return [f"{q}{u}" for (q, u), v in src_pairs.items() if got_pairs.get((q, u), 0) < v]
+    miss = [f"{q}{u}" for (q, u), v in src_pairs.items() if got_pairs.get((q, u), 0) < v]
+    for (q, u) in sorted(long_ing_pairs):
+        if got_pairs.get((q, u), 0) < 1:
+            tok = f"{q}{u}"
+            if tok not in miss:
+                miss.append(tok)
+    return miss
