@@ -325,6 +325,7 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Laisser mijoter 18 à 20 minutes."}]})["cook_minutes"] == 20
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Place in the fridge for 12 hours."}]})["passive_minutes"] == 720
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Leave to set completely for a couple of hours."}]})["passive_minutes"] == 120
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Broil for 5 to 7 minutes per side. Blanch for 3 minutes."}]})["cook_minutes"] == 17
     from engine.omni_compiler import reconcile_omni_servings
     assert reconcile_omni_servings({"yield_raw": "MAKES ENOUGH FOR 150 G FISH", "servings_min": None, "servings_max": None})["servings_min"] is None
 

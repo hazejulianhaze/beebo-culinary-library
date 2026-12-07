@@ -39,7 +39,7 @@ DIETARY_FLAG_KEYS = (
 _FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat)\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat)\b",
     re.I,
 )
 _DUR_UNIT_PAT = (
@@ -90,6 +90,10 @@ def validate_structure_card_omni_payload(obj: Any) -> tuple[bool, str]:
         return False, f"extra_keys:{','.join(extra)}"
     if not isinstance(obj.get("canonical_title"), str) or not obj["canonical_title"].strip():
         return False, "empty_canonical_title"
+    for ik in ("servings_min", "servings_max", "prep_minutes", "cook_minutes", "passive_minutes"):
+        v = obj.get(ik)
+        if v is not None and (not isinstance(v, int) or isinstance(v, bool)):
+            return False, f"non_int_{ik}"
     df = obj.get("dietary_flags")
     if not isinstance(df, dict) or set(df.keys()) != set(DIETARY_FLAG_KEYS):
         return False, "bad_dietary_flags"
@@ -177,7 +181,14 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
                 continue
             tail = cut[mv.start():]
             tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
-            durs = [d for m in _DUR_TOKEN_RE.finditer(tail) if (d := _dur_match_to_minutes(m)) <= 900]
+            durs = []
+            for m in _DUR_TOKEN_RE.finditer(tail):
+                d = _dur_match_to_minutes(m)
+                if d <= 900:
+                    if re.match(r"\s*(?:per\s+side|(?:on\s+)?each\s+side)\b", tail[m.end():], re.I):
+                        d *= 2
+                    if d <= 900:
+                        durs.append(d)
             if durs:
                 per_step.append(
                     sum(durs)
@@ -418,6 +429,20 @@ def normalize_omni_aliases(obj: Any) -> Any:
                 obj[dst_k] = val
     for drop_k in ("total_minutes", "total_time", "elapsed_minutes", "elapsed_time", "notes", "storage", "storage_notes", "storage_time"):
         obj.pop(drop_k, None)
+    for tk in ("prep_minutes", "cook_minutes", "passive_minutes"):
+        tv = obj.get(tk)
+        if isinstance(tv, str):
+            mt = _DUR_TOKEN_RE.search(tv)
+            if mt:
+                obj[tk] = _dur_match_to_minutes(mt)
+            elif tv.strip().isdigit():
+                obj[tk] = int(tv.strip())
+            else:
+                obj[tk] = None
+    for sk in ("servings_min", "servings_max"):
+        sv = obj.get(sk)
+        if isinstance(sv, str):
+            obj[sk] = int(sv.strip()) if sv.strip().isdigit() else None
     return obj
 
 
