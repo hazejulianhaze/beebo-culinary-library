@@ -58,11 +58,11 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
-    r"\b(?:serves|for)\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?(?!\s+(?:pies?|loaves?|loaf|cakes?|tarts?|jars?|batches?|cookies?|bars?|cups?|pints?|quarts?|minutes?|hours?|days?))\b|\bmakes\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?\s+servings?\b",
+    r"\b(?:serves|for)\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?(?!\s+(?:pies?|loaves?|loaf|cakes?|tarts?|jars?|batches?|cookies?|bars?|cups?|pints?|quarts?|minutes?|hours?|days?|g|kg|ml|l|oz|lb|lbs|grams?|kilograms?|pounds?|ounces?))\b|\bmakes\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?\s+servings?\b",
     re.I,
 )
 
@@ -644,6 +644,14 @@ def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
     if not isinstance(grps, list) or not grps:
         return obj
     norm_src_lns = [_norm_dedup_key(ln) for ln in (source_body or "").splitlines() if ln.strip()]
+    collapsed_src = " ".join(norm_src_lns)
+
+    def _src_hits(nk_s: str) -> int:
+        h = _count_src_line_hits(nk_s, norm_src_lns)
+        if len(nk_s) >= 12:
+            h = max(h, collapsed_src.count(nk_s))
+        return h
+
     seen_named: set[tuple[str, tuple[str, ...]]] = set()
     deduped_grps: list[dict] = []
     for g in grps:
@@ -656,7 +664,7 @@ def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
         for it in raw_items:
             s_it = str(it)
             nk = _norm_dedup_key(s_it)
-            if nk and seen_in_g.get(nk, 0) >= 1 and _count_src_line_hits(nk, norm_src_lns) <= seen_in_g[nk]:
+            if nk and seen_in_g.get(nk, 0) >= 1 and _src_hits(nk) <= seen_in_g[nk]:
                 continue
             items.append(it)
             if nk:
@@ -684,7 +692,7 @@ def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
                 continue
             kept_items = [
                 it for it in (g.get("items") or [])
-                if not ((nk := _norm_dedup_key(str(it))) and nk in named_keys and _count_src_line_hits(nk, norm_src_lns) <= 1)
+                if not ((nk := _norm_dedup_key(str(it))) and nk in named_keys and _src_hits(nk) <= 1)
             ]
             if kept_items:
                 final_grps.append({**g, "items": kept_items})

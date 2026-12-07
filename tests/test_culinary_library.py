@@ -323,6 +323,9 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_dietary_flags({"dietary_flags": {"dairy_free": True, "gluten_free": True, "nut_free": True, "spicy": False, "vegan": True, "vegetarian": True}, "ingredient_groups": [{"group": None, "items": ["2 cups sauce demi-glace"]}]})["dietary_flags"]["vegetarian"] is False
     assert reconcile_omni_dietary_flags({"dietary_flags": {"dairy_free": True, "gluten_free": True, "nut_free": True, "spicy": False, "vegan": True, "vegetarian": True}, "ingredient_groups": [{"group": None, "items": ["1 cup mushroom demi-glace"]}]})["dietary_flags"]["vegetarian"] is True
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Laisser mijoter 18 à 20 minutes."}]})["cook_minutes"] == 20
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Place in the fridge for 12 hours."}]})["passive_minutes"] == 720
+    from engine.omni_compiler import reconcile_omni_servings
+    assert reconcile_omni_servings({"yield_raw": "MAKES ENOUGH FOR 150 G FISH", "servings_min": None, "servings_max": None})["servings_min"] is None
 
     from engine.omni_compiler import find_missing_qty_unit_pairs, normalize_broken_pdf_fractions
     assert normalize_broken_pdf_fractions("1 .1 lb (500 g) beef") == "1.1 lb (500 g) beef"
