@@ -58,7 +58,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -749,31 +749,82 @@ def _norm_dedup_key(ln: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
+_BARE_SEC_WORD_RE = re.compile(
+    r"\b(?:rub|sauce|marinade|dressing|glaze|frosting|icing|topping|filling|dough|crust|pastry|syrup|caramel|pistou|salsa|relish|chutney|broth|stock|garnish|salad|soup|crumble|streusel|batter|brine|pickles?|vinaigrette|aioli|compote|custard|ganache|meringue|mousse|pur[eé]e|dip|paste|base|assembly|serving|glazing|stuffing|gravy|reduction|jam|curd|jelly|preserve|confit|ragu|rag[uù]|stew|curry|cake|tart|pie)\b",
+    re.I,
+)
+_YIELD_RESET_RE = re.compile(r"^(?:MAKES|SERVES|YIELD)\b", re.I)
+_GENERIC_ING_HDR_SKIP = frozenset({
+    "salt", "water", "pepper", "oil", "olive oil", "vegetable oil", "sugar",
+    "butter", "unsalted butter", "cream", "heavy cream", "milk", "eggs", "flour", "ice",
+})
+
+
+def _is_dedup_block_boundary(s: str) -> tuple[bool, str]:
+    if not s:
+        return False, ""
+    if _SUBSECTION_HDR_RE.match(s):
+        return True, re.sub(r"^#{1,4}\s+", "", s).strip().lower()
+    if _YIELD_RESET_RE.match(s):
+        return True, f"__yield__{s.strip().lower()}"
+    if not s.startswith("#") and 4 <= len(s) <= 48 and not re.search(r"\d", s) and s.isupper() and len(s.split()) >= 2:
+        return True, s.strip().lower()
+    return False, ""
+
+
+def _is_dedup_line_boundary(s: str) -> tuple[bool, str]:
+    is_b, hkey = _is_dedup_block_boundary(s)
+    if is_b:
+        return True, ("" if hkey.startswith("__yield__") else hkey)
+    if not s:
+        return False, ""
+    if len(s) >= 65 and (s.endswith((".", "!", "?")) or ". " in s) and not re.match(r"^\s*(?:[-*•]\s*)?(?:\d+|[¼½¾⅓⅔⅛⅜⅝⅞])", s):
+        return True, ""
+    low = s.strip().lower()
+    if low in _GENERIC_ING_HDR_SKIP:
+        return False, ""
+    if not s.startswith("#") and 4 <= len(s) <= 48 and not re.search(r"\d", s) and "(" not in s and "," not in s and not s.endswith((".", ";")):
+        if (s.isupper() and len(s.split()) <= 6) or (_BARE_SEC_WORD_RE.search(s) and s[0].isupper() and len(s.split()) <= 7):
+            return True, low
+    return False, ""
+
+
 def dedup_ocr_duplicate_lines(norm_text: str) -> str:
     """Remove upstream OCR duplicate ingredient lines (same-section NFKC duplicates) and
     repeated >=3-line contiguous blocks, without stripping distinct subcomponent ingredients."""
     if not norm_text:
         return norm_text
     lines = norm_text.splitlines()
-    non_empty = [(idx, _norm_dedup_key(ln)) for idx, ln in enumerate(lines) if ln.strip()]
+    non_empty = [(idx, _norm_dedup_key(ln), ln.strip()) for idx, ln in enumerate(lines) if ln.strip()]
+    sec_tags: list[str] = []
+    cur_sec = ""
+    for _idx, _nk, raw_s in non_empty:
+        is_b, hkey = _is_dedup_block_boundary(raw_s)
+        if is_b:
+            cur_sec = hkey
+        sec_tags.append(cur_sec)
+
     drop_idxs: set[int] = set()
-    seen_blocks: set[tuple[str, str, str]] = set()
+    seen_blocks: dict[tuple[str, str, str], set[str]] = {}
     pos = 0
     while pos <= len(non_empty) - 3:
         key3 = (non_empty[pos][1], non_empty[pos + 1][1], non_empty[pos + 2][1])
         if all(len(x) >= 4 for x in key3) and key3 in seen_blocks:
-            drop_idxs.update((non_empty[pos][0], non_empty[pos + 1][0], non_empty[pos + 2][0]))
-            pos += 3
-            while pos < len(non_empty):
-                prev_k3 = (non_empty[pos - 2][1], non_empty[pos - 1][1], non_empty[pos][1])
+            end = pos + 3
+            while end < len(non_empty):
+                prev_k3 = (non_empty[end - 2][1], non_empty[end - 1][1], non_empty[end][1])
                 if prev_k3 in seen_blocks:
-                    drop_idxs.add(non_empty[pos][0])
-                    pos += 1
+                    end += 1
                 else:
                     break
-            continue
+            run_len = end - pos
+            if sec_tags[pos] in seen_blocks[key3] or run_len >= 6:
+                for p_i in range(pos, end):
+                    drop_idxs.add(non_empty[p_i][0])
+                pos = end
+                continue
         if all(len(x) >= 4 for x in key3):
-            seen_blocks.add(key3)
+            seen_blocks.setdefault(key3, set()).add(sec_tags[pos])
         pos += 1
 
     out_lines: list[str] = []
@@ -783,10 +834,12 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
         if idx in drop_idxs:
             continue
         s = ln.strip()
-        if _SUBSECTION_HDR_RE.match(s):
-            hdr_norm = re.sub(r"^#{1,4}\s+", "", s).strip().lower()
-            if hdr_norm not in recent_bare_hdrs:
+        is_b, hkey = _is_dedup_line_boundary(s)
+        if is_b:
+            if not hkey or hkey not in recent_bare_hdrs:
                 seen_in_section.clear()
+                if hkey:
+                    recent_bare_hdrs.add(hkey)
             out_lines.append(ln)
             continue
         if s and not s.startswith("#") and len(s) <= 40 and not re.search(r"\d", s):

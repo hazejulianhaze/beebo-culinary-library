@@ -545,6 +545,7 @@ def test_omni_alias_and_dietary_reconciliation():
     )["dietary_flags"]["nut_free"] is True
     from engine.omni_compiler import dedup_ocr_duplicate_lines
     assert dedup_ocr_duplicate_lines("1 egg\n6 C. water\n2 t. cornstarch\n1 egg\n6 C. water\n2 t. cornstarch") == "1 egg\n6 C. water\n2 t. cornstarch"
+    assert dedup_ocr_duplicate_lines("Herb Rub\n2 tbsp kosher salt\nCitrus Rub\nMAKES 1 CUP\n2 tbsp kosher salt") == "Herb Rub\n2 tbsp kosher salt\nCitrus Rub\nMAKES 1 CUP\n2 tbsp kosher salt"
     from engine.omni_compiler import reconcile_omni_ingredient_groups
     assert reconcile_omni_ingredient_groups(
         {**base, "ingredient_groups": [{"group": None, "items": ["1 tsp salt", "1 tsp salt"]}]},
