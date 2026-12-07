@@ -516,7 +516,7 @@ def normalize_broken_pdf_fractions(text: str) -> str:
 
 
 _MEAT_FAT_RE = re.compile(
-    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatine?)\b",
+    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatine?|demi[- ]glace)\b",
     re.I,
 )
 _DAIRY_RE = re.compile(
@@ -566,7 +566,7 @@ def reconcile_omni_dietary_flags(obj: dict) -> dict:
                 df["nut_free"] = False
             if re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy)\b", low):
                 continue
-            if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant|white\s+rabbit|duck\s+egg)\b", "", low)):
+            if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant|white\s+rabbit|duck\s+egg|mushroom\s+demi[- ]glace)\b", "", low)):
                 df["vegetarian"] = False
                 df["vegan"] = False
             if _DAIRY_RE.search(_PLANT_DAIRY_PREFIX_RE.sub("", low)):

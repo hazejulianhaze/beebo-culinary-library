@@ -294,7 +294,7 @@ def test_zero_personal_or_private_path_leaks():
 
 
 def test_omni_compiler_options_and_time_reconciliation():
-    from engine.omni_compiler import choose_omni_options, reconcile_omni_times
+    from engine.omni_compiler import choose_omni_options, reconcile_omni_dietary_flags, reconcile_omni_times
 
     assert choose_omni_options("x" * 1000) == (4096, 180)
     assert choose_omni_options("x" * 6000) == (8192, 240)
@@ -320,6 +320,8 @@ def test_omni_compiler_options_and_time_reconciliation():
     assert reconcile_omni_times({"cook_minutes": 20, "passive_minutes": None, "method_steps": [{"text": "Let sit for 10 to 20 minutes."}]})["passive_minutes"] == 20
     assert reconcile_omni_times({"cook_minutes": 1440, "passive_minutes": 1440, "method_steps": [{"text": "Bake 30 minutes. Chill 24 hours."}]})["cook_minutes"] == 30
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Place over a medium-high heat for 15 minutes. Cook for 1 hour and 45 minutes."}]})["cook_minutes"] == 120
+    assert reconcile_omni_dietary_flags({"dietary_flags": {"dairy_free": True, "gluten_free": True, "nut_free": True, "spicy": False, "vegan": True, "vegetarian": True}, "ingredient_groups": [{"group": None, "items": ["2 cups sauce demi-glace"]}]})["dietary_flags"]["vegetarian"] is False
+    assert reconcile_omni_dietary_flags({"dietary_flags": {"dairy_free": True, "gluten_free": True, "nut_free": True, "spicy": False, "vegan": True, "vegetarian": True}, "ingredient_groups": [{"group": None, "items": ["1 cup mushroom demi-glace"]}]})["dietary_flags"]["vegetarian"] is True
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Laisser mijoter 18 à 20 minutes."}]})["cook_minutes"] == 20
 
     from engine.omni_compiler import find_missing_qty_unit_pairs, normalize_broken_pdf_fractions
