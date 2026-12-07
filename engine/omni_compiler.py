@@ -46,7 +46,8 @@ _DUR_UNIT_PAT = (
     rf"(?:\b(?P<ch>{_DUR_NUM_PAT})\s*(?:hours?|hrs?|heures?)\s*(?:(?:and|,)\s*)?(?P<cm>{_DUR_NUM_PAT})\s*(?:minutes?|mins?)\b"
     rf"|\b(?P<r1>{_DUR_NUM_PAT})\s*(?:to|à|[–\-])\s*(?P<r2>{_DUR_NUM_PAT})\s*(?P<ru>minutes?|mins?|hours?|hrs?|heures?)\b"
     rf"|\b(?P<s1>{_DUR_NUM_PAT})\s*(?P<su>minutes?|mins?|hours?|hrs?|heures?)\b"
-    rf"|\b(?P<a1>an?)\s+(?P<au>hour|minute)\b)"
+    rf"|\b(?P<a1>an?)\s+(?P<au>hour|minute)\b"
+    rf"|\b(?P<cp>a\s+couple\s+of)\s+(?P<cpu>hours?|minutes?)\b)"
 )
 _DUR_TOKEN_RE = re.compile(_DUR_UNIT_PAT, re.I)
 _SKIP_COOK_SENT_RE = re.compile(
@@ -58,7 +59,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|leave\s+to\s+set(?:\s+\w+)?|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -149,6 +150,8 @@ def _dur_match_to_minutes(m: re.Match[str]) -> int:
         return _to_minutes(gd["r1"], gd["r2"], gd["ru"])
     if gd.get("s1"):
         return _to_minutes(gd["s1"], None, gd["su"])
+    if gd.get("cp"):
+        return 120 if (gd.get("cpu") or "").lower().startswith("h") else 2
     return 60 if (gd.get("au") or "").lower().startswith("h") else 1
 
 
