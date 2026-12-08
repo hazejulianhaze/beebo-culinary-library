@@ -133,6 +133,10 @@ def _parse_dur_num(s: str) -> float:
         a, b = f.split("/", 1)
         return float(w) + float(a) / float(b)
     if "/" in s:
+        m_glued = re.fullmatch(r"([1-9])(1/2|1/3|2/3|1/4|3/4|1/8|3/8|5/8|7/8)", s)
+        if m_glued:
+            a_g, b_g = m_glued.group(2).split("/", 1)
+            return float(m_glued.group(1)) + float(a_g) / float(b_g)
         a_s, b_s = s.split("/", 1)
         a_i, b_i = int(a_s), int(b_s)
         if a_i >= 2 and b_i > a_i and math.gcd(a_i, b_i) > 1:
@@ -446,7 +450,7 @@ def normalize_omni_aliases(obj: Any) -> Any:
     return obj
 
 
-_ASCII_GLUED_UNIT_PAT = r"(?:cups?|tbsp\.?|tsp\.?|tablespoons?|teaspoons?|oz\.?|ounces?|lb\.?|lbs\.?|pounds?|quarts?|qts?\.?|pints?|pts?\.?|inches?|in\.|cm|mm|kg|g|ml|l|sticks?|cloves?|cans?|slices?|bags?|bottles?|jars?|bunches?|heads?|sprigs?)\b"
+_ASCII_GLUED_UNIT_PAT = r"(?:cups?|tbsp\.?|tsp\.?|tablespoons?|teaspoons?|oz\.?|ounces?|lb\.?|lbs\.?|pounds?|quarts?|qts?\.?|pints?|pts?\.?|inches?|in\.|cm|mm|kg|g|ml|l|sticks?|cloves?|cans?|slices?|bags?|bottles?|jars?|bunches?|heads?|sprigs?|hours?|hrs?|heures?|minutes?|mins?|days?)\b"
 _ASCII_GLUED_MIXED_RE = re.compile(
     rf"(?<!\d)(?<!/)([1-9])(1/2|1/3|2/3|1/4|3/4|1/8|3/8|5/8|7/8)(?=\s*[-–]?\s*{_ASCII_GLUED_UNIT_PAT}|\s*\()",
     re.I,
@@ -874,9 +878,19 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
             recent_bare_hdrs.add(s.lower())
         nk = _norm_dedup_key(ln)
         if len(nk) >= 12 and _ING_QTY_DUP_RE.search(s):
-            if nk in seen_in_section:
+            next_s = lines[idx + 1].strip() if (idx + 1 < len(lines) and (idx + 1) not in drop_idxs) else ""
+            is_cont = bool(
+                next_s
+                and next_s[0].islower()
+                and not re.match(r"^\s*(?:[-*•]\s*)?(?:\d+|[¼½¾⅓⅔⅛⅜⅝⅞])", next_s)
+                and not _is_dedup_line_boundary(next_s)[0]
+                and len(next_s.split()) <= 6
+                and not s.endswith((".", "!", "?"))
+            )
+            dkey = f"{nk}\n{_norm_dedup_key(next_s)}" if is_cont else nk
+            if dkey in seen_in_section:
                 continue
-            seen_in_section.add(nk)
+            seen_in_section.add(dkey)
         out_lines.append(ln)
     return "\n".join(out_lines)
 
