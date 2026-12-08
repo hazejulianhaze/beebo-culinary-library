@@ -39,7 +39,7 @@ DIETARY_FLAG_KEYS = (
 _FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat)\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat|cuire|cuisson|cuisez|revenir|bouillir|r[oô]ti(?:r|ssez)|r[eé]dui(?:re|sez)|saisi(?:r|ssez)|dore[rz]|grille[rz]|po[eê]le[rz]|frire|enfourne[rz]|chauffe[rz]|fondre|feu\s+(?:doux|moyen|vif|fort))\b",
     re.I,
 )
 _DUR_UNIT_PAT = (
@@ -557,11 +557,11 @@ _PLANT_DAIRY_PREFIX_RE = re.compile(
 )
 _EGG_HONEY_RE = re.compile(r"\b(?:eggs?|egg\s+yolks?|egg\s+whites?|honey|mayonnaise)\b", re.I)
 _GLUTEN_RE = re.compile(
-    r"\b(?:wheat\s+flour|all[- ]purpose\s+flour|plain\s+flour|bread\s+flour|cake\s+flour|pastry\s+flour|strong\s+white\s+flour|self[- ]raising\s+flour|self[- ]rising\s+flour|00\s+flour|semolina|puff\s+pastry|shortcrust\s+pastry|phyllo|filo|pasta|spaghetti|macaroni|penne|fettuccine|linguine|tagliatelle|lasagn[ae]|orzo|rigatoni|ditalini|ziti|fusilli|farfalle|orecchiette|tortellini|tortelloni|ravioli|bucatini|pappardelle|rotini|cannelloni|manicotti|jumbo\s+shells|pasta\s+shells|gnocchi|brioche|ciabatta|baguette|focaccia|sourdough|challah|croutons?|saltines?|flour\s+tortillas?|breadcrumbs|panko|barley|rye\s+flour|couscous|bulgur|farro|spelt|freekeh|seitan|soy\s+sauce|udon|ramen)\b",
+    r"\b(?:wheat\s+flour|all[- ]purpose\s+flour|plain\s+flour|bread\s+flour|cake\s+flour|pastry\s+flour|strong\s+white\s+flour|self[- ]raising\s+flour|self[- ]rising\s+flour|00\s+flour|semolina|puff\s+pastry|shortcrust\s+pastry|phyllo|filo|pasta|spaghetti|macaroni|penne|fettuccine|linguine|tagliatelle|lasagn[ae]|orzo|rigatoni|ditalini|ziti|fusilli|farfalle|orecchiette|tortellini|tortelloni|ravioli|bucatini|pappardelle|rotini|cannelloni|manicotti|jumbo\s+shells|pasta\s+shells|gnocchi|brioche|ciabatta|baguette|focaccia|sourdough|challah|croutons?|saltines?|flour\s+tortillas?|breadcrumbs|panko|barley|rye\s+flour|couscous|bulgur|farro|spelt|freekeh|seitan|soy\s+sauce|udon|ramen|macaronis|spaghettis|tagliatelles|lasagnes|raviolis|gnocchis|nouilles|p[aâ]tes|p[aâ]te\s+(?:[aà]\s+(?:pain|tarte|pizza)|feuillet[eé]e|bris[eé]e|sabl[eé]e)|chapelure|biscottes?|baguettes|brioches|croissants?)\b",
     re.I,
 )
 _GLUTEN_EXEMPT_RE = re.compile(
-    r"\b(?:gluten[- ]free|tamari|optional|or\s+|rice\s+pasta|corn\s+pasta|chickpea\s+pasta|bean\s+pasta|buckwheat|cannelloni\s+beans?|cauliflower\s+gnocchi|ricotta\s+gnocchi|to\s+serve|for\s+serving)\b",
+    r"\b(?:gluten[- ]free|tamari|optional|or\s+|rice\s+pasta|corn\s+pasta|chickpea\s+pasta|bean\s+pasta|buckwheat|cannelloni\s+beans?|cauliflower\s+gnocchi|ricotta\s+gnocchi|to\s+serve|for\s+serving|nouilles\s+de\s+riz|sans\s+gluten)\b",
     re.I,
 )
 _NUT_RE = re.compile(
@@ -887,14 +887,15 @@ _UNPUNCT_STEP_RE = re.compile(
     re.M,
 )
 _FOOTNOTE_MARKER_RE = re.compile(r"[^\S\n]*\[\*\d+\]")
+_SEE_PAGE_SLASH_RE = re.compile(r"\bsee\s+pages?\s+\d+\s*/\s*\d+", re.I)
 
 
 def normalize_step_and_footnote_markers(text: str) -> str:
     """Punctuate unpunctuated numbered step lines (`1 To render...` -> `1. To render...`) and
-    strip bracketed footnote markers (`[*2]`) before quantity-guard validation."""
+    strip bracketed footnote markers (`[*2]`) and OCR-slashed page refs (`see page 2/4`) before quantity-guard validation."""
     if not text:
         return text
-    out = _FOOTNOTE_MARKER_RE.sub("", text)
+    out = _SEE_PAGE_SLASH_RE.sub("", _FOOTNOTE_MARKER_RE.sub("", text))
     return _UNPUNCT_STEP_RE.sub(r"\1\2.\3\4", out)
 
 

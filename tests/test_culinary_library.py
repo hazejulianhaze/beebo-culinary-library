@@ -553,3 +553,13 @@ def test_omni_alias_and_dietary_reconciliation():
         {**base, "ingredient_groups": [{"group": None, "items": ["1 tsp salt", "1 tsp salt"]}]},
         "1 tsp salt",
     )["ingredient_groups"][0]["items"] == ["1 tsp salt"]
+
+    from engine.omni_compiler import normalize_step_and_footnote_markers, reconcile_omni_times
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Faites revenir 5 minutes. Faites cuire 10 minutes. Enfournez 20 minutes."}]})["cook_minutes"] == 35
+    assert reconcile_omni_dietary_flags(
+        {"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["400 g de macaronis"]}]}
+    )["dietary_flags"]["gluten_free"] is False
+    assert reconcile_omni_dietary_flags(
+        {"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["50 g de nouilles de riz blanc"]}]}
+    )["dietary_flags"]["gluten_free"] is True
+    assert "2/4" not in normalize_step_and_footnote_markers("10g butter (see page 2/4)")
