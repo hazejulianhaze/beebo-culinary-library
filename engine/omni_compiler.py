@@ -39,7 +39,7 @@ DIETARY_FLAG_KEYS = (
 _FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat|cuire|cuisson|cuisez|revenir|bouillir|r[oô]ti(?:r|ssez)|r[eé]dui(?:re|sez)|saisi(?:r|ssez)|dore[rz]|grille[rz]|po[eê]le[rz]|frire|enfourne[rz]|chauffe[rz]|fondre|feu\s+(?:doux|moyen|vif|fort))\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat|cuire|cuisson|cuisez|revenir|bouillir|r[oô]ti(?:r|ssez)|r[eé]dui(?:re|sez)|saisi(?:r|ssez)|dore[rz]|grille[rz]|po[eê]le[rz]|frire|enfourne[rz]|chauffe[rz]|fondre|feu\s+(?:doux|moyen|vif|fort)|bubbl(?:e|ing))\b",
     re.I,
 )
 _DUR_UNIT_PAT = (
@@ -238,9 +238,12 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
             continue
         for m in _PASSIVE_DUR_RE.finditer(sent):
             passive_mins.append(480 if m.group("ov") else _dur_match_to_minutes(m))
-    if obj.get("passive_minutes") is None and passive_mins:
+    if passive_mins:
         main_passive = max(passive_mins)
-        if main_passive >= 15:
+        if main_passive >= 15 and (
+            obj.get("passive_minutes") is None
+            or (isinstance(obj.get("cook_minutes"), int) and obj["cook_minutes"] > 900 and main_passive >= obj["cook_minutes"])
+        ):
             obj["passive_minutes"] = main_passive
     if obj.get("passive_minutes") is None:
         for grp in obj.get("ingredient_groups") or []:
@@ -592,7 +595,7 @@ _NUT_RE = re.compile(
     re.I,
 )
 _NUT_EXEMPT_RE = re.compile(
-    r"\b(?:water\s+chestnuts?|chestnut\s+mushrooms?|nut[- ]free|optional|or\s+|to\s+serve)\b",
+    r"\b(?:water\s+chestnuts?|chestnut\s+mushrooms?|mushrooms?\s*(?:\(|,\s*(?:such\s+as|like|including)\b|or\s+)[^.\n]{0,30}\bchestnut\b|nut[- ]free|optional|or\s+|to\s+serve)\b",
     re.I,
 )
 

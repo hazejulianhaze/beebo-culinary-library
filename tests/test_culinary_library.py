@@ -570,3 +570,8 @@ def test_omni_alias_and_dietary_reconciliation():
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Bake for 21/2 hours."}]})["cook_minutes"] == 150
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Bake one pan at a time in the preheated oven. They will need around 10-15 minutes each."}]})["cook_minutes"] == 15
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Preheat the oven. This will take 20 minutes."}]})["cook_minutes"] is None
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Leave to bubble away for 30 minutes."}]})["cook_minutes"] == 30
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["150g button mushrooms (chestnut if possible)"]}]})["dietary_flags"]["nut_free"] is True
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["roasted chestnut"]}]})["dietary_flags"]["nut_free"] is False
+    clamped = reconcile_omni_times({"cook_minutes": 1440, "passive_minutes": 480, "method_steps": [{"text": "Grill for 10 minutes. Soak for 24 hours."}]})
+    assert clamped["cook_minutes"] == 10 and clamped["passive_minutes"] == 1440
