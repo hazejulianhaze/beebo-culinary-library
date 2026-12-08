@@ -568,3 +568,5 @@ def test_omni_alias_and_dietary_reconciliation():
     assert dedup_ocr_duplicate_lines(wrapped) == wrapped
     assert normalize_broken_pdf_fractions("Simmer for 11/2 hours.") == "Simmer for 1 1/2 hours."
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Bake for 21/2 hours."}]})["cook_minutes"] == 150
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Bake one pan at a time in the preheated oven. They will need around 10-15 minutes each."}]})["cook_minutes"] == 15
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Preheat the oven. This will take 20 minutes."}]})["cook_minutes"] is None

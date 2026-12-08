@@ -172,19 +172,32 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
     ]
     txt_all = "\n".join(steps_raw).strip() or source_body
 
+    _follow_dur_re = re.compile(r"\b(?:this|they|it)\s+(?:will\s+|should\s+)?(?:take|need)s?\b", re.I)
     per_step: list[int] = []
     for step_txt in (steps_raw or [source_body]):
         if re.match(r"^\s*variation\b", step_txt, re.I):
             continue
+        prev_active_no_dur = False
         for sent in re.split(r"(?<=[.!?])\s+", step_txt):
-            if _SKIP_COOK_SENT_RE.search(sent) or not _ACTIVE_VERB_RE.search(sent):
+            if _SKIP_COOK_SENT_RE.search(sent):
+                prev_active_no_dur = False
                 continue
             cut = re.split(r"\bor\s+(?:bake|roast|cook|simmer|grill|broil|fry)\b", sent, maxsplit=1, flags=re.I)[0]
             mv = _ACTIVE_VERB_RE.search(cut)
             if not mv:
-                continue
-            tail = cut[mv.start():]
-            tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
+                if (
+                    prev_active_no_dur
+                    and _follow_dur_re.search(sent)
+                    and not _PASSIVE_DUR_RE.search(sent)
+                    and not _STORAGE_SENT_RE.search(sent)
+                ):
+                    tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", sent, maxsplit=1, flags=re.I)[0]
+                else:
+                    prev_active_no_dur = False
+                    continue
+            else:
+                tail = cut[mv.start():]
+                tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
             durs = []
             for m in _DUR_TOKEN_RE.finditer(tail):
                 d = _dur_match_to_minutes(m)
@@ -194,6 +207,7 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
                     if d <= 900:
                         durs.append(d)
             if durs:
+                prev_active_no_dur = False
                 per_step.append(
                     sum(durs)
                     if re.search(
@@ -202,6 +216,11 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
                         re.I,
                     )
                     else max(durs)
+                )
+            else:
+                prev_active_no_dur = bool(
+                    mv
+                    and not re.search(r"\b(?:cool|rest|chill|refrigerat|marinat|stand|sit|preheat)\b", sent, re.I)
                 )
 
     cook_m = obj.get("cook_minutes")
