@@ -924,20 +924,199 @@ _UNPUNCT_STEP_RE = re.compile(
 )
 _FOOTNOTE_MARKER_RE = re.compile(r"[^\S\n]*\[\*\d+\]")
 _SEE_PAGE_SLASH_RE = re.compile(r"\bsee\s+pages?\s+\d+\s*/\s*\d+", re.I)
+_MIDLINE_FUSED_STEP_RE = re.compile(
+    r"^([^\S\n]*(?:\d+(?:[.,/]\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])[^\S\n]*(?:[gG]|[kK][gG]|[mM][lL]|[lL]|[oO][zZ]|[lL][bB][sS]?|[cC]ups?|[tT]bsp\.?|[tT]sp\.?|[tT]ablespoons?|[tT]easpoons?)\b(?:[^\S\n]+[A-Za-z][A-Za-z\-'’,]*){1,6}(?:[^\S\n]*\|)?)[^\S\n]+([1-9]\d?\.[^\S\n]+[A-Z][a-z]{2,}(?:[^\S\n]+\S+){3,})",
+    re.M,
+)
+_MIDLINE_STEP_BAD_PREV_RE = re.compile(
+    r"\b(?:gas|mark|other|of|to|for|about|around|or|and|at|in|by|step|part|page|no|serves|makes|yields)\s*$",
+    re.I,
+)
 
 
 def normalize_step_and_footnote_markers(text: str) -> str:
-    """Punctuate unpunctuated numbered step lines (`1 To render...` -> `1. To render...`) and
-    strip bracketed footnote markers (`[*2]`) and OCR-slashed page refs (`see page 2/4`) before quantity-guard validation."""
+    """Punctuate unpunctuated numbered step lines (`1 To render...` -> `1. To render...`),
+    split fused mid-line numbered steps, and strip bracketed footnote markers (`[*2]`) and
+    OCR-slashed page refs (`see page 2/4`) before quantity-guard validation."""
     if not text:
         return text
     out = _SEE_PAGE_SLASH_RE.sub("", _FOOTNOTE_MARKER_RE.sub("", text))
-    return _UNPUNCT_STEP_RE.sub(r"\1\2.\3\4", out)
+    out = _UNPUNCT_STEP_RE.sub(r"\1\2.\3\4", out)
+    return _MIDLINE_FUSED_STEP_RE.sub(
+        lambda m: m.group(0) if _MIDLINE_STEP_BAD_PREV_RE.search(m.group(1)) else f"{m.group(1)}\n{m.group(2)}",
+        out,
+    )
+
+
+_BARE_NUM_RE = re.compile(r"^(?:\d+(?:\.\d+)?|\d*\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s*/\s*\d+)$")
+_UNIT_LEAD_RE = re.compile(r"^(?:tablespoons?|teaspoons?|tbsp\.?|tsp\.?|cups?|ounces?|oz\.?|pounds?|lbs?\.?|grams?|sticks?)\b", re.I)
+_JOIN_WORD_RE = re.compile(r"^(?:plus|minus|about|scant)$", re.I)
+_WT_ONLY_RE = re.compile(
+    r"^(?:\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\))?(?:\s+OR\s+\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\))?)?)$",
+    re.I,
+)
+_VOL_ONLY_RE = re.compile(
+    r"^(?:(?:about\s+|scant\s+)?(?:\d+(?:\.\d+)?|\d*\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s*/\s*\d+)\s*(?:cups?|tablespoons?|teaspoons?|tbsp\.?|tsp\.?|sticks?|ml|fl\.?\s*oz|oz|ounces?|pounds?|lbs?\.?|pinch(?:es)?|drops?|dash(?:es)?)\b|(?:a\s+)?(?:large\s+|small\s+)?pinch\b|to\s+taste\b|coarsely\s+chopped\b|finely\s+chopped\b|See\s+[A-Z])",
+    re.I,
+)
+_EGG_SUB_RE = re.compile(r"^\d+(?:\s*\(to\s*\d+(?:\s+egg)?\))?\s+(?:large\s+)?(?:egg\s+)?(?:yolks?|whites?)\b", re.I)
+_TABLE_STOP_RE = re.compile(
+    r"^(?:##|Special\b|Preheat\b|Plan\s+Ahead\b|Serve\b|Store\b|Method\b|Pointers\b|Additions\b|Have\s+ready\b|Makes\b|Baking\s+Time\b|BATTER:|WHOLE\s+EGG|EGG\s+|Total\s+Batter|\*\s|[•*\-]\s+(?:Bake|Let|Cool|Use|See|If|An)\b)",
+    re.I,
+)
+
+
+def _is_table_boundary(s: str) -> bool:
+    if not s:
+        return True
+    if _TABLE_STOP_RE.match(s):
+        return True
+    if s.endswith(":"):
+        return True
+    if len(s) >= 8 and s.isupper() and s != "OR":
+        return True
+    if re.search(r"[°˚]F/[0-9]+[°˚]C\)", s):
+        return True
+    return False
+
+
+def _collapse_shredded_table_lines(lines: list[str]) -> list[str]:
+    p1: list[str] = []
+    i, n = 0, len(lines)
+    while i < n:
+        cur = lines[i].strip()
+        while cur and cur.count("(") > cur.count(")") and len(cur) < 100 and i + 1 < n:
+            nxt = lines[i + 1].strip()
+            if not nxt or len(nxt) > 75 or nxt.startswith("##"):
+                break
+            cur = f"{cur} {nxt}"
+            i += 1
+        p1.append(cur)
+        i += 1
+
+    out: list[str] = []
+    i, n = 0, len(p1)
+    while i < n:
+        cur = p1[i]
+        if not cur or _is_table_boundary(cur):
+            out.append(cur)
+            i += 1
+            continue
+        while i + 1 < n:
+            nxt = p1[i + 1]
+            if not nxt or _is_table_boundary(nxt):
+                break
+            join_it = False
+            if _BARE_NUM_RE.match(cur) and (_UNIT_LEAD_RE.match(nxt) or nxt.startswith("(to")):
+                join_it = True
+            elif re.search(r"\b(?:plus|minus|about|scant)\s+(?:\d+(?:\.\d+)?|\d*\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+/\d+)$", cur, re.I) and _UNIT_LEAD_RE.match(nxt):
+                join_it = True
+            elif (_VOL_ONLY_RE.match(cur) or _WT_ONLY_RE.match(cur)) and _JOIN_WORD_RE.match(nxt):
+                join_it = True
+            elif re.search(r"\b(?:plus|minus|about|scant)$", cur, re.I) and len(nxt) < 55:
+                join_it = True
+            elif (_VOL_ONLY_RE.match(cur) or _WT_ONLY_RE.match(cur)) and re.match(r"^\([^)]+\)(?:,\s*\w+)?$", nxt) and len(nxt) <= 55:
+                join_it = True
+            elif _VOL_ONLY_RE.match(cur) and re.match(r"^(?:plus|minus)\s+(?:\d|[¼½¾⅓⅔⅛⅜⅝⅞])", nxt, re.I):
+                join_it = True
+            elif nxt == "OR" and len(cur) < 65 and not cur.endswith("."):
+                join_it = True
+            elif cur.endswith(" OR") and len(nxt) < 65:
+                join_it = True
+            if join_it:
+                cur = f"{cur} {nxt}"
+                i += 1
+            else:
+                break
+        out.append(cur)
+        i += 1
+    return out
+
+
+def reunite_stacked_gram_tables(text: str) -> str:
+    """Reunite 3-row vertical `<ingredient>\\n<N grams>\\n<volume>` tables and shredded
+    vertical measure fragments into single horizontal lines."""
+    if not text:
+        return text
+    raw_lines = text.splitlines()
+    wt_hits = sum(
+        1 for ln in raw_lines
+        if re.match(r"^\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\)|\s*\([^)]*|\s+OR)?\s*$", ln.strip(), re.I)
+    )
+    if wt_hits < 3:
+        return text
+    lines = _collapse_shredded_table_lines(raw_lines)
+    pair_hits = 0
+    for idx, ln in enumerate(lines):
+        if _WT_ONLY_RE.match(ln):
+            nxt = lines[idx + 1] if idx + 1 < len(lines) else ""
+            if _VOL_ONLY_RE.match(nxt) or _WT_ONLY_RE.match(nxt):
+                pair_hits += 1
+    if pair_hits < 3:
+        return text
+
+    n = len(lines)
+    out: list[str] = []
+    i = 0
+    while i < n:
+        s = lines[i]
+        if (
+            i + 5 < n
+            and _EGG_SUB_RE.match(lines[i])
+            and _EGG_SUB_RE.match(lines[i + 1])
+            and _WT_ONLY_RE.match(lines[i + 2])
+            and _WT_ONLY_RE.match(lines[i + 3])
+            and _VOL_ONLY_RE.match(lines[i + 4])
+            and _VOL_ONLY_RE.match(lines[i + 5])
+        ):
+            out.append(f"{lines[i]} — {lines[i+2]} / {lines[i+4]}")
+            out.append(f"{lines[i+1]} — {lines[i+3]} / {lines[i+5]}")
+            i += 6
+            continue
+        wt_pos = -1
+        if not _is_table_boundary(s) and not _WT_ONLY_RE.match(s) and not _VOL_ONLY_RE.match(s) and len(s) <= 65 and not s.endswith("."):
+            for k in range(i + 1, min(n, i + 6)):
+                if _WT_ONLY_RE.match(lines[k]):
+                    wt_pos = k
+                    break
+                if _is_table_boundary(lines[k]) or _VOL_ONLY_RE.match(lines[k]) or len(lines[k]) > 65 or lines[k].endswith("."):
+                    break
+        if wt_pos != -1:
+            if not (wt_pos >= i + 2 and _EGG_SUB_RE.match(lines[wt_pos - 2]) and _EGG_SUB_RE.match(lines[wt_pos - 1])):
+                food = " ".join(lines[i:wt_pos])
+                wt = lines[wt_pos]
+                if wt_pos + 1 < n and _VOL_ONLY_RE.match(lines[wt_pos + 1]):
+                    out.append(f"{food} — {wt} / {lines[wt_pos + 1]}")
+                    i = wt_pos + 2
+                    continue
+                else:
+                    out.append(f"{food} — {wt}")
+                    i = wt_pos + 1
+                    continue
+        in_table_ctx = bool(out and " — " in out[-1])
+        if in_table_ctx and not _is_table_boundary(s) and not _WT_ONLY_RE.match(s) and not _VOL_ONLY_RE.match(s) and len(s) <= 55 and not s.endswith("."):
+            vol_pos = -1
+            for k in range(i + 1, min(n, i + 4)):
+                if _VOL_ONLY_RE.match(lines[k]):
+                    vol_pos = k
+                    break
+                if _is_table_boundary(lines[k]) or _WT_ONLY_RE.match(lines[k]) or len(lines[k]) > 55 or lines[k].endswith("."):
+                    break
+            if vol_pos != -1:
+                food = " ".join(lines[i:vol_pos])
+                out.append(f"{food} — {lines[vol_pos]}")
+                i = vol_pos + 1
+                continue
+        out.append(s)
+        i += 1
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
 
 
 def find_missing_qty_unit_pairs(source_body: str, obj: dict) -> list[str]:
     """Return missing `(qty, unit)` pairs from ingredient-led source lines not present in `obj`."""
-    norm_src = normalize_step_and_footnote_markers(dedup_ocr_duplicate_lines(normalize_broken_pdf_fractions(source_body or "")))
+    norm_src = normalize_step_and_footnote_markers(
+        dedup_ocr_duplicate_lines(reunite_stacked_gram_tables(normalize_broken_pdf_fractions(source_body or "")))
+    )
     src_pairs: dict[tuple[str, str], int] = {}
     long_ing_pairs: set[tuple[str, str]] = set()
     for raw_ln in norm_src.splitlines():

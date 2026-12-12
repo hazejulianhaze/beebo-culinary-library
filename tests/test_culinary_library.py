@@ -576,3 +576,24 @@ def test_omni_alias_and_dietary_reconciliation():
     clamped = reconcile_omni_times({"cook_minutes": 1440, "passive_minutes": 480, "method_steps": [{"text": "Grill for 10 minutes. Soak for 24 hours."}]})
     assert clamped["cook_minutes"] == 10 and clamped["passive_minutes"] == 1440
     assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Cover and sweat for 10 minutes."}]})["cook_minutes"] == 10
+
+    from engine.omni_compiler import reunite_stacked_gram_tables
+    stacked_src = (
+        "4 (to 6) yolks\n4 whites\n80 grams\n120 grams\n⅓ cup (79 ml)\n½ cup (118 ml)\n"
+        "baking powder\n22.5 grams\n1\ntablespoon\nplus\n2\nteaspoons\n"
+        "fine sea salt\n¼ teaspoon\n"
+    )
+    reunited = reunite_stacked_gram_tables(stacked_src)
+    assert "4 (to 6) yolks — 80 grams / ⅓ cup (79 ml)" in reunited
+    assert "baking powder — 22.5 grams / 1 tablespoon plus 2 teaspoons" in reunited
+    assert "fine sea salt — ¼ teaspoon" in reunited
+    qty_first = "75 g (2½ oz)\nbutter\n1 kg (2 lb 4 oz)\nonions\n"
+    assert reunite_stacked_gram_tables(qty_first) == qty_first
+    assert (
+        normalize_step_and_footnote_markers("42g  Cocoa butter 2. Gradually add the rest of the solid ingredients.")
+        == "42g  Cocoa butter\n2. Gradually add the rest of the solid ingredients."
+    )
+    assert (
+        normalize_step_and_footnote_markers("1 Preheat the oven to 140°C/275°F/gas 1. Trim the ox cheek of fat.")
+        == "1. Preheat the oven to 140°C/275°F/gas 1. Trim the ox cheek of fat."
+    )
