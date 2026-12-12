@@ -575,3 +575,4 @@ def test_omni_alias_and_dietary_reconciliation():
     assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["roasted chestnut"]}]})["dietary_flags"]["nut_free"] is False
     clamped = reconcile_omni_times({"cook_minutes": 1440, "passive_minutes": 480, "method_steps": [{"text": "Grill for 10 minutes. Soak for 24 hours."}]})
     assert clamped["cook_minutes"] == 10 and clamped["passive_minutes"] == 1440
+    assert reconcile_omni_times({"cook_minutes": None, "passive_minutes": None, "method_steps": [{"text": "Cover and sweat for 10 minutes."}]})["cook_minutes"] == 10

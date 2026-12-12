@@ -39,7 +39,7 @@ DIETARY_FLAG_KEYS = (
 _FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat|cuire|cuisson|cuisez|revenir|bouillir|r[oô]ti(?:r|ssez)|r[eé]dui(?:re|sez)|saisi(?:r|ssez)|dore[rz]|grille[rz]|po[eê]le[rz]|frire|enfourne[rz]|chauffe[rz]|fondre|feu\s+(?:doux|moyen|vif|fort)|bubbl(?:e|ing))\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat|cuire|cuisson|cuisez|revenir|bouillir|r[oô]ti(?:r|ssez)|r[eé]dui(?:re|sez)|saisi(?:r|ssez)|dore[rz]|grille[rz]|po[eê]le[rz]|frire|enfourne[rz]|chauffe[rz]|fondre|feu\s+(?:doux|moyen|vif|fort)|bubbl(?:e|ing)|sweat(?:ing)?)\b",
     re.I,
 )
 _DUR_UNIT_PAT = (
