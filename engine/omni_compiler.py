@@ -59,7 +59,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|brin(?:e|ing)|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+(?:(?:it|them)\s+)?sit|stand|infuse|let\s+set|leave\s+to\s+set(?:\s+\w+)?|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|brin(?:e|ing)|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+(?:(?:the\s+\w+|it|them)\s+)?sit|stand|infuse|let\s+set|leave\s+to\s+set(?:\s+\w+)?|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
@@ -742,11 +742,15 @@ def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
         if not isinstance(g, dict):
             continue
         gname = g.get("group")
+        if isinstance(gname, str) and re.match(r"^\s*nutrition(?:al)?(?:\s+(?:information|facts|analysis|per\s+serving))?\s*:?\s*$", gname, re.I):
+            continue
         raw_items = g.get("items") or []
         seen_in_g: dict[str, int] = {}
         items = []
         for it in raw_items:
             s_it = str(it)
+            if _NUTRITION_HDR_RE.match(s_it.strip()) or _NUTRITION_STAT_LINE_RE.search(s_it):
+                continue
             nk = _norm_dedup_key(s_it)
             if nk and seen_in_g.get(nk, 0) >= 1 and _src_hits(nk) <= seen_in_g[nk]:
                 continue
@@ -966,6 +970,38 @@ _MIDLINE_STEP_BAD_PREV_RE = re.compile(
 )
 
 
+_NUTRITION_HDR_RE = re.compile(r"^\s*nutrition(?:al)?\s+(?:information|facts|analysis|per\s+serving)\b", re.I)
+_NUTRITION_STAT_LINE_RE = re.compile(
+    r"(?:\||\bcal(?:ories)?\b).*\b(?:potassium|phosphorus|calcium|vitamin\s+[a-z0-9]+|cholesterol|sodium|carbohydrates?|dietary\s+fiber)\b"
+    r"|\b(?:potassium|phosphorus|calcium|vitamin\s+[a-z0-9]+|cholesterol|sodium)\b.*\|"
+    r"|\b\d+\s*k?cal\b.*\|.*\b\d+\s*g\s+(?:fat|protein)\b",
+    re.I,
+)
+_NUTRITION_CONT_RE = re.compile(
+    r"\b(?:mg|mcg|re|iu|cal|kcal|potassium|phosphorus|calcium|vitamin|sodium|cholesterol|fiber|carb)\b",
+    re.I,
+)
+
+
+def strip_nutrition_footer_lines(text: str) -> str:
+    """Strip printed nutrition-facts headers and pipe-delimited mineral/vitamin footer lines."""
+    if not text:
+        return text
+    out: list[str] = []
+    skip_cont = 0
+    for ln in text.splitlines():
+        s = ln.strip()
+        if _NUTRITION_HDR_RE.match(s) or _NUTRITION_STAT_LINE_RE.search(s):
+            skip_cont = 2
+            continue
+        if skip_cont > 0 and s and _NUTRITION_CONT_RE.search(s) and ("|" in s or re.match(r"^(?:vitamin|\d+\s*(?:mg|g|cal|re))\b", s, re.I)):
+            skip_cont -= 1
+            continue
+        skip_cont = 0
+        out.append(ln)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
 def normalize_step_and_footnote_markers(text: str) -> str:
     """Punctuate unpunctuated numbered step lines (`1 To render...` -> `1. To render...`),
     split fused mid-line numbered steps, and strip bracketed footnote markers (`[*2]`) and
@@ -974,10 +1010,11 @@ def normalize_step_and_footnote_markers(text: str) -> str:
         return text
     out = _SEE_PAGE_SLASH_RE.sub("", _FOOTNOTE_MARKER_RE.sub("", text))
     out = _UNPUNCT_STEP_RE.sub(r"\1\2.\3\4", out)
-    return _MIDLINE_FUSED_STEP_RE.sub(
+    out = _MIDLINE_FUSED_STEP_RE.sub(
         lambda m: m.group(0) if _MIDLINE_STEP_BAD_PREV_RE.search(m.group(1)) else f"{m.group(1)}\n{m.group(2)}",
         out,
     )
+    return strip_nutrition_footer_lines(out)
 
 
 _BARE_NUM_RE = re.compile(r"^(?:\d+(?:\.\d+)?|\d*\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s*/\s*\d+)$")
