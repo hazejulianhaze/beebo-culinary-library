@@ -588,18 +588,18 @@ def normalize_broken_pdf_fractions(text: str) -> str:
 
 
 _MEAT_FAT_RE = re.compile(
-    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatine?|demi[- ]glace)\b",
+    r"\b(?:lard|tallow|schmaltz|suet|bacon|pancetta|prosciutto|guanciale|pork|beef|veal|lamb|mutton|venison|chicken|turkey|duck|goose|poultry|quail|rabbit|sausage|chorizo|salami|ham|anchov(?:y|ies)|oysters?|shrimp|prawns?|crab|lobster|clams?|mussels?|scallops?|squid|octopus|salmon|tuna|cod|haddock|pollock|halibut|trout|sardines?|mackerel|herring|sea\s+bass|snapper|tilapia|catfish|swordfish|monkfish|sole|plaice|fish\s+sauce|fish\s+stock|bone\s+broth|bonito|dashi|gelatine?|demi[- ]glace|caldo\s+de\s+(?:pollo|res|carne|pescado|cerdo|gallina|pavo)|pollo|cerdo|jam[oó]n|tocino|manteca\s+de\s+cerdo|chicharr[oó]n|carnitas|camar[oó]n(?:es)?|pescado|at[uú]n|salm[oó]n|poulet|b[oœ]uf|veau|porc|agneau|canard|jambon|lardons?|volaille|crevettes?|saumon|cabillaud|bouillon\s+de\s+(?:poule|poulet|volaille|b[oœ]uf|veau|poisson)|fond\s+de\s+(?:volaille|veau|b[oœ]uf|canard|gibier)|fumet\s+de\s+poisson|chair\s+[aà]\s+saucisse|saucisses?|chorizos?)\b",
     re.I,
 )
 _DAIRY_RE = re.compile(
-    r"\b(?:butter|buttermilk|single\s+cream|double\s+cream|clotted\s+cream|heavy\s+cream|whipping\s+cream|sour\s+cream|cr[eè]me\s+fra[iî]che|half[- ]and[- ]half|whole\s+milk|skim\s+milk|condensed\s+milk|evaporated\s+milk|milk\s+powder|cream\s+cheese|goat(?:'s)?\s+cheese|ricotta|mascarpone|parmesan|pecorino|cheddar|mozzarella|gruy[eè]re|taleggio|fontina|feta|brie|camembert|burrata|halloumi|paneer|labneh|yogurt|ghee|whey)\b",
+    r"\b(?:butter|buttermilk|single\s+cream|double\s+cream|clotted\s+cream|heavy\s+cream|whipping\s+cream|sour\s+cream|cr[eè]me\s+fra[iî]che|half[- ]and[- ]half|whole\s+milk|skim\s+milk|condensed\s+milk|evaporated\s+milk|milk\s+powder|cream\s+cheese|goat(?:'s)?\s+cheese|ricotta|mascarpone|parmesan|pecorino|cheddar|mozzarella|gruy[eè]re|taleggio|fontina|feta|brie|camembert|burrata|halloumi|paneer|labneh|yogurt|ghee|whey|queso|crema\s+(?:fresca|mexicana|espesa|agria|[aá]cida|para\s+batir)|leche(?:\s+(?:entera|evaporada|condensada))?|mantequilla|beurre|fromage|cr[eè]me\s+(?:liquide|enti[eè]re|[eé]paisse|fleurette|fouett[eé]e)|lait(?:\s+(?:entier|demi[- ]?[eé]cr[eé]m[eé]|concentr[eé]))?)\b",
     re.I,
 )
 _PLANT_DAIRY_PREFIX_RE = re.compile(
-    r"\b(?:peanut|almond|cashew|coconut|cocoa|apple|pumpkin|sunflower|sesame|oat|soy|rice|hemp|vegan|plant|non-dairy|shea)\s+(?:butter|milk|cream|cheese|yogurt)\b|\bbutter\s+(?:lettuce|beans?|squash)\b|\bcream\s+of\s+(?:tartar|coconut)\b",
+    r"\b(?:peanut|almond|cashew|coconut|cocoa|apple|pumpkin|sunflower|sesame|oat|soy|rice|hemp|vegan|plant|non-dairy|shea)\s+(?:butter|milk|cream|cheese|yogurt)\b|\bbutter\s+(?:lettuce|beans?|squash)\b|\bcream\s+of\s+(?:tartar|coconut)\b|\bbeurre\s+de\s+(?:cacao|cacahu[eè]te|karit[eé]|amande|noisette|pommes?)\b|\blait\s+de\s+(?:coco|soja|amande|avoine|riz)\b|\bleche\s+de\s+(?:coco|soya|soja|almendra|avena|arroz|tigre)\b|\bcr[eè]me\s+de\s+(?:coco|marrons?|cassis|menthe|tartre)\b|\bcrema\s+de\s+(?:coco|cacahuate|man[ií]|almendra)\b",
     re.I,
 )
-_EGG_HONEY_RE = re.compile(r"\b(?:eggs?|egg\s+yolks?|egg\s+whites?|honey|mayonnaise)\b", re.I)
+_EGG_HONEY_RE = re.compile(r"\b(?:eggs?|egg\s+yolks?|egg\s+whites?|honey|mayonnaise|[oœ]ufs?|huevos?|miel)\b", re.I)
 _GLUTEN_RE = re.compile(
     r"\b(?:wheat\s+flour|all[- ]purpose\s+flour|plain\s+flour|bread\s+flour|cake\s+flour|pastry\s+flour|strong\s+white\s+flour|self[- ]raising\s+flour|self[- ]rising\s+flour|00\s+flour|semolina|puff\s+pastry|shortcrust\s+pastry|phyllo|filo|pasta|spaghetti|macaroni|penne|fettuccine|linguine|tagliatelle|lasagn[ae]|orzo|rigatoni|ditalini|ziti|fusilli|farfalle|orecchiette|tortellini|tortelloni|ravioli|bucatini|pappardelle|rotini|cannelloni|manicotti|jumbo\s+shells|pasta\s+shells|gnocchi|brioche|ciabatta|baguette|focaccia|sourdough|challah|croutons?|saltines?|flour\s+tortillas?|breadcrumbs|panko|barley|rye\s+flour|couscous|bulgur|farro|spelt|freekeh|seitan|soy\s+sauce|udon|ramen|macaronis|spaghettis|tagliatelles|lasagnes|raviolis|gnocchis|nouilles|p[aâ]tes|p[aâ]te\s+(?:[aà]\s+(?:pain|tarte|pizza)|feuillet[eé]e|bris[eé]e|sabl[eé]e)|chapelure|biscottes?|baguettes|brioches|croissants?)\b",
     re.I,
@@ -636,9 +636,9 @@ def reconcile_omni_dietary_flags(obj: dict) -> dict:
                 df["gluten_free"] = False
             if not _NUT_EXEMPT_RE.search(low) and _NUT_RE.search(low):
                 df["nut_free"] = False
-            if re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy)\b", low):
+            if re.search(r"\b(?:optional|or\s+vegetable|vegetable\s+or|or\s+mushroom|vegan|plant-based|dairy-free|non-dairy|v[eé]g[eé]tal|ou\s+l[eé]gumes)\b", low):
                 continue
-            if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|oyster\s+mushroom|eggplant|white\s+rabbit|duck\s+egg|mushroom\s+demi[- ]glace)\b", "", low)):
+            if _MEAT_FAT_RE.search(re.sub(r"\b(?:coconut\s+bacon|beefsteak\s+tomato|c[oœ]ur[- ]de[- ]b[oœ]uf|oyster\s+mushroom|eggplant|white\s+rabbit|duck\s+egg|mushroom\s+demi[- ]glace)\b", "", low)):
                 df["vegetarian"] = False
                 df["vegan"] = False
             if _DAIRY_RE.search(_PLANT_DAIRY_PREFIX_RE.sub("", low)):
@@ -707,6 +707,12 @@ def _count_src_line_hits(nk: str, norm_src_lns: list[str]) -> int:
     return hits
 
 
+_META_ONLY_ING_ITEM_RE = re.compile(
+    r"^(?:MAKES|SERVES|YIELD|PREP(?:ARATION)?|COOK(?:ING)?|TOTAL\s+TIME|ACTIVE\s+TIME|PASSIVE\s+TIME|LEVEL|DIFFICULTY|STORAGE)\s*:?\s*(?:\d|EASY|MEDIUM|HARD|UP\s+TO|$)",
+    re.I,
+)
+
+
 def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
     """Drop intra-group LLM duplicates, exact duplicate named groups, and items in
     `group: null` that duplicate an item in a named subgroup when `src_hits <= 1`."""
@@ -741,6 +747,8 @@ def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
             items.append(it)
             if nk:
                 seen_in_g[nk] = seen_in_g.get(nk, 0) + 1
+        if items and all(_META_ONLY_ING_ITEM_RE.match(str(it).strip()) for it in items):
+            items = []
         g_clean = {**g, "items": items}
         if isinstance(gname, str) and gname.strip():
             sig = (gname.strip().lower(), tuple(_norm_dedup_key(str(it)) for it in items if str(it).strip()))

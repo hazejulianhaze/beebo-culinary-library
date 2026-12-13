@@ -603,3 +603,9 @@ def test_omni_alias_and_dietary_reconciliation():
     assert "4 large egg whites — 120 grams / ½ cup (118 ml)" in reunite_stacked_gram_tables(two_row)
     p_brine = reconcile_omni_times({"prep_minutes": 1440, "cook_minutes": 120, "passive_minutes": 480, "method_steps": []})
     assert p_brine["prep_minutes"] is None and p_brine["passive_minutes"] == 1440
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["6 cups caldo de pollo"]}]})["dietary_flags"]["vegetarian"] is False
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["1.5 l bouillon de volaille"]}]})["dietary_flags"]["vegan"] is False
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["4 tomates cœur-de-bœuf"]}]})["dietary_flags"]["vegetarian"] is True
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["1/4 t beurre de pomme", "1/2 cup leche de tigre"]}]})["dietary_flags"]["dairy_free"] is True
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["25 cl lait concentré sucré"]}]})["dietary_flags"]["dairy_free"] is False
+    assert reconcile_omni_ingredient_groups({**base, "ingredient_groups": [{"group": None, "items": ["MAKES 12", "PREPARATION: 30 MINUTES", "LEVEL: EASY"]}]}, "")["ingredient_groups"][0]["items"] == []
