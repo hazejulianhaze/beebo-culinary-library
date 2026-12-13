@@ -613,3 +613,4 @@ def test_omni_alias_and_dietary_reconciliation():
     assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["2 tbsp vegetable oil in place of clarified butter"]}]})["dietary_flags"]["dairy_free"] is True
     assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["1 tbsp sunflower seeds rather than walnuts"]}]})["dietary_flags"]["nut_free"] is True
     assert reconcile_omni_times({"passive_minutes": None, "method_steps": [{"text": "Brine for 8 hours in the refrigerator."}]})["passive_minutes"] == 480
+    assert reconcile_omni_times({"passive_minutes": None, "method_steps": [{"text": "Remove the steaks from the refrigerator and let them sit for about 30 minutes."}]})["passive_minutes"] == 30

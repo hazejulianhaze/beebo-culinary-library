@@ -59,7 +59,7 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|brin(?:e|ing)|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+sit|stand|infuse|let\s+set|leave\s+to\s+set(?:\s+\w+)?|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|brin(?:e|ing)|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+(?:(?:it|them)\s+)?sit|stand|infuse|let\s+set|leave\s+to\s+set(?:\s+\w+)?|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
