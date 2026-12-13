@@ -597,3 +597,9 @@ def test_omni_alias_and_dietary_reconciliation():
         normalize_step_and_footnote_markers("1 Preheat the oven to 140°C/275°F/gas 1. Trim the ox cheek of fat.")
         == "1. Preheat the oven to 140°C/275°F/gas 1. Trim the ox cheek of fat."
     )
+    assert normalize_broken_pdf_fractions("4¹/₄ cups cold water") == "4 1/4 cups cold water"
+    assert normalize_broken_pdf_fractions("40G (1 ³/₈ OZ)") == "40G (1 3/8 OZ)"
+    two_row = "4 large egg whites\n120 grams\n½ cup (118 ml)\nsuperfine sugar\n112 grams\n½ cup plus 1 tablespoon\n"
+    assert "4 large egg whites — 120 grams / ½ cup (118 ml)" in reunite_stacked_gram_tables(two_row)
+    p_brine = reconcile_omni_times({"prep_minutes": 1440, "cook_minutes": 120, "passive_minutes": 480, "method_steps": []})
+    assert p_brine["prep_minutes"] is None and p_brine["passive_minutes"] == 1440

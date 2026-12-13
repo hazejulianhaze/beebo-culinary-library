@@ -262,6 +262,16 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
             obj["cook_minutes"] = est if est <= 900 else None
         else:
             obj["cook_minutes"] = None
+
+    prep_now = obj.get("prep_minutes")
+    if isinstance(prep_now, int) and prep_now >= 720:
+        cook_chk = obj.get("cook_minutes")
+        pass_chk = obj.get("passive_minutes")
+        is_cook_total = isinstance(cook_chk, int) and cook_chk >= 180 and prep_now <= cook_chk + 180
+        if not is_cook_total and (pass_chk is None or (isinstance(pass_chk, int) and pass_chk < prep_now)):
+            obj["passive_minutes"] = prep_now
+        obj["prep_minutes"] = None
+
     return obj
 
 
@@ -477,6 +487,9 @@ _ASCII_GLUED_MIXED_RE = re.compile(
     rf"(?<!\d)(?<!/)([1-9])(1/2|1/3|2/3|1/4|3/4|1/8|3/8|5/8|7/8)(?=\s*[-–]?\s*{_ASCII_GLUED_UNIT_PAT}|\s*\()",
     re.I,
 )
+_SUP_DIGIT_MAP = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+_SUB_DIGIT_MAP = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+_SUP_SUB_FRAC_RE = re.compile(r"(\d)?([⁰¹²³⁴⁵⁶⁷⁸⁹]+)\s*[⁄/]\s*([₀₁₂₃₄₅₆₇₈₉]+)")
 
 
 def normalize_broken_pdf_fractions(text: str) -> str:
@@ -485,6 +498,11 @@ def normalize_broken_pdf_fractions(text: str) -> str:
     if not text:
         return text
     out = text
+    if _SUP_SUB_FRAC_RE.search(out):
+        out = _SUP_SUB_FRAC_RE.sub(
+            lambda m: f"{(m.group(1) + ' ') if m.group(1) else ''}{m.group(2).translate(_SUP_DIGIT_MAP)}/{m.group(3).translate(_SUB_DIGIT_MAP)}",
+            out,
+        )
     if "⁄" in out:
         lines = out.splitlines()
         out_lines: list[str] = []
@@ -952,11 +970,11 @@ _BARE_NUM_RE = re.compile(r"^(?:\d+(?:\.\d+)?|\d*\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\
 _UNIT_LEAD_RE = re.compile(r"^(?:tablespoons?|teaspoons?|tbsp\.?|tsp\.?|cups?|ounces?|oz\.?|pounds?|lbs?\.?|grams?|sticks?)\b", re.I)
 _JOIN_WORD_RE = re.compile(r"^(?:plus|minus|about|scant)$", re.I)
 _WT_ONLY_RE = re.compile(
-    r"^(?:\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\))?(?:\s+OR\s+\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\))?)?)$",
+    r"^(?:(?:about\s+)?\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\))?(?:\s+OR\s+(?:about\s+)?\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\))?)?)$",
     re.I,
 )
 _VOL_ONLY_RE = re.compile(
-    r"^(?:(?:about\s+|scant\s+)?(?:\d+(?:\.\d+)?|\d*\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s*/\s*\d+)\s*(?:cups?|tablespoons?|teaspoons?|tbsp\.?|tsp\.?|sticks?|ml|fl\.?\s*oz|oz|ounces?|pounds?|lbs?\.?|pinch(?:es)?|drops?|dash(?:es)?)\b|(?:a\s+)?(?:large\s+|small\s+)?pinch\b|to\s+taste\b|coarsely\s+chopped\b|finely\s+chopped\b|See\s+[A-Z])",
+    r"^(?:(?:about\s+|scant\s+)?(?:\d+(?:\.\d+)?|\d*\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s*/\s*\d+)\s*(?:cups?|tablespoons?|teaspoons?|tbsp\.?|tsp\.?|sticks?|ml|fl\.?\s*oz|oz|ounces?|pounds?|lbs?\.?|pinch(?:es)?|drops?|dash(?:es)?)\b|(?:a\s+)?(?:large\s+|small\s+)?pinch\b|(?:a\s+few\s+)?drops?\b|to\s+taste\b|coarsely\s+chopped\b|finely\s+chopped\b|See\s+[A-Z])",
     re.I,
 )
 _EGG_SUB_RE = re.compile(r"^\d+(?:\s*\(to\s*\d+(?:\s+egg)?\))?\s+(?:large\s+)?(?:egg\s+)?(?:yolks?|whites?)\b", re.I)
@@ -1041,9 +1059,9 @@ def reunite_stacked_gram_tables(text: str) -> str:
     raw_lines = text.splitlines()
     wt_hits = sum(
         1 for ln in raw_lines
-        if re.match(r"^\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\)|\s*\([^)]*|\s+OR)?\s*$", ln.strip(), re.I)
+        if re.match(r"^(?:about\s+)?\d+(?:\.\d+)?\s*grams?\b(?:\s*\([^)]*\)|\s*\([^)]*|\s+OR)?\s*$", ln.strip(), re.I)
     )
-    if wt_hits < 3:
+    if wt_hits < 2:
         return text
     lines = _collapse_shredded_table_lines(raw_lines)
     pair_hits = 0
@@ -1052,7 +1070,7 @@ def reunite_stacked_gram_tables(text: str) -> str:
             nxt = lines[idx + 1] if idx + 1 < len(lines) else ""
             if _VOL_ONLY_RE.match(nxt) or _WT_ONLY_RE.match(nxt):
                 pair_hits += 1
-    if pair_hits < 3:
+    if pair_hits < 2:
         return text
 
     n = len(lines)
