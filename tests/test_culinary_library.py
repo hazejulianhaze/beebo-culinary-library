@@ -609,3 +609,6 @@ def test_omni_alias_and_dietary_reconciliation():
     assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["1/4 t beurre de pomme", "1/2 cup leche de tigre"]}]})["dietary_flags"]["dairy_free"] is True
     assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["25 cl lait concentré sucré"]}]})["dietary_flags"]["dairy_free"] is False
     assert reconcile_omni_ingredient_groups({**base, "ingredient_groups": [{"group": None, "items": ["MAKES 12", "PREPARATION: 30 MINUTES", "LEVEL: EASY"]}]}, "")["ingredient_groups"][0]["items"] == []
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["1 cup water instead of chicken stock"]}]})["dietary_flags"]["vegetarian"] is True
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["2 tbsp vegetable oil in place of clarified butter"]}]})["dietary_flags"]["dairy_free"] is True
+    assert reconcile_omni_dietary_flags({"dietary_flags": dict(base["dietary_flags"]), "ingredient_groups": [{"group": None, "items": ["1 tbsp sunflower seeds rather than walnuts"]}]})["dietary_flags"]["nut_free"] is True

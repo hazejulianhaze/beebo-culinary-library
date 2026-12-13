@@ -618,6 +618,9 @@ _NUT_EXEMPT_RE = re.compile(
 )
 
 
+_NEGATED_REPL_CLAUSE_RE = re.compile(r"\b(?:instead\s+of|in\s+place\s+of|rather\s+than)\b[^,);]*", re.I)
+
+
 def reconcile_omni_dietary_flags(obj: dict) -> dict:
     """Reconcile `dietary_flags` against non-optional animal/dairy/egg/gluten ingredients."""
     if not isinstance(obj, dict):
@@ -630,6 +633,9 @@ def reconcile_omni_dietary_flags(obj: dict) -> dict:
             continue
         for raw_item in grp.get("items") or []:
             low = str(raw_item or "").strip().lower()
+            if not low:
+                continue
+            low = _NEGATED_REPL_CLAUSE_RE.sub("", low).strip()
             if not low:
                 continue
             if not _GLUTEN_EXEMPT_RE.search(low) and _GLUTEN_RE.search(low):
