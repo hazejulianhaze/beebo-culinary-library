@@ -39,7 +39,14 @@ DIETARY_FLAG_KEYS = (
 _FRAC_VALS = {"¼": 0.25, "½": 0.5, "¾": 0.75, "⅓": 1 / 3, "⅔": 2 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875}
 _DUR_NUM_PAT = r"(?:\d+\s*[¼½¾⅓⅔⅛⅜⅝⅞]|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?|[¼½¾⅓⅔⅛⅜⅝⅞])"
 _ACTIVE_VERB_RE = re.compile(
-    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat|cuire|cuisson|cuisez|revenir|bouillir|r[oô]ti(?:r|ssez)|r[eé]dui(?:re|sez)|saisi(?:r|ssez)|dore[rz]|grille[rz]|po[eê]le[rz]|frire|enfourne[rz]|chauffe[rz]|fondre|feu\s+(?:doux|moyen|vif|fort)|bubbl(?:e|ing)|sweat(?:ing)?)\b",
+    r"\b(?:bake|baking|roast(?:ing)?|simmer(?:ing)?|mijoter|boil(?:ing)?|brais(?:e|ing)|grill(?:ing)?|broil(?:ing)?|fry(?:ing)?|saut[eé](?:ing)?|steam(?:ing)?|smok(?:e|ing)|cook(?:ing)?|slow[- ]?cook(?:ing)?|char(?:r(?:ed|ing)|grill(?:ing)?)?|set\s+a\s+timer\s+for|toast(?:ing)?|brown(?:ing)?|sear(?:ing)?|poach(?:ing)?|blanch(?:ing)?|process(?:ing)?|over\s+(?:a\s+)?(?:low|medium[- ]low|medium|medium[- ]high|high)\s+heat|cuire|cuisson|cuisez|revenir|bouillir|r[oô]ti(?:r|ssez)|r[eé]dui(?:re|sez)|saisi(?:r|ssez)|dore[rz]|grille[rz]|po[eê]le[rz]|frire|enfourne[rz]|chauffe[rz]|fondre|feu\s+(?:doux|moyen|vif|fort)|bubbl(?:e|ing)|sweat(?:ing)?)\b"
+    r"|\b(?:transfer|return)\s+to\s+the\s+oven\b"
+    r"|(?:^|[.;,]\s*|\band\s+|\bthen\s+)(?:gently\s+|slowly\s+)?heat(?:ing)?\s+(?!the\s+oven\b|oven\b)(?:(?:the|it|them|everything|mixture|sauce|soup|oil|butter|milk|cream|pan|skillet|pot)\b|through|gently|slowly|over|on|until|for|in\b)"
+    r"|\bmelt(?:ing)?\b(?!\s+in\s+your\s+mouth)",
+    re.I,
+)
+_ACTIVE_TAIL_PASSIVE_CUT_RE = re.compile(
+    r"\b(?:then\s+)?(?:let\s+|leave\s+(?:it\s+|them\s+)?(?:to\s+)?)?(?:cool|rest|chill|stand|sit|marinate|refrigerate|steep(?:ing)?|infus(?:e|ing)|set\s+aside|turn\s+off\s+the\s+heat|remove\s+from\s+(?:the\s+)?heat)\b|\bleave\s+(?:it\s+|them\s+)?for\b",
     re.I,
 )
 _DUR_UNIT_PAT = (
@@ -59,11 +66,13 @@ _STORAGE_SENT_RE = re.compile(
     re.I,
 )
 _PASSIVE_DUR_RE = re.compile(
-    rf"(?:\b(?:chill|refrigerate|freeze|marinate|brin(?:e|ing)|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+(?:(?:the\s+\w+|it|them)\s+)?sit|stand|infuse|let\s+set|leave\s+to\s+set(?:\s+\w+)?|set\s+in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
+    rf"(?:\b(?:chill|refrigerate|freeze|marinate|brin(?:e|ing)|rest|rise|proof|prove|soak|steep|cool|dehydrate|ferment(?:ing)?|let\s+(?:(?:the\s+\w+|it|them)\s+)?sit|stand|infuse|let\s+set|leave\s+to\s+set(?:\s+\w+)?|set\s+(?:(?:the\s+\w+|\w+)\s+)?in\s+the\s+(?:fridge|refrigerator)|place\s+in\s+the\s+(?:fridge|refrigerator|freezer)|set\s+aside(?:\s+to\s+[a-z]+)?|setting\s+time)\b[^.\n]{{0,80}}?{_DUR_UNIT_PAT}|\b(?P<ov>overnight)\b)",
     re.I,
 )
 _SERVINGS_RAW_RE = re.compile(
-    r"\b(?:serves|for)\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?(?!\s+(?:pies?|loaves?|loaf|cakes?|tarts?|jars?|batches?|cookies?|bars?|cups?|pints?|quarts?|minutes?|hours?|days?|g|kg|ml|l|oz|lb|lbs|grams?|kilograms?|pounds?|ounces?))\b|\bmakes\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?\s+servings?\b",
+    r"\bserves\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?(?!\s+(?:minutes?|hours?|days?)\b)\b"
+    r"|\bfor\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?(?!\s+(?:[a-z\-]+\s+){0,2}(?:pies?|loaves?|loaf|cakes?|tarts?|jars?|terrines?|galantines?|p[aâ]t[eé]s?|batches?|cookies?|bars?|skewers?|muffins?|cupcakes?|rolls?|buns?|rounds?|sheets?|pans?|cups?|pints?|quarts?|minutes?|hours?|days?|g|kg|ml|l|oz|lb|lbs|grams?|kilograms?|pounds?|ounces?)\b)\b"
+    r"|\bmakes\s+(\d+)(?:\s*(?:to|[–\-])\s*(\d+))?\s+(?:[a-z\-]+\s+){0,2}(?:servings?|portions?)\b",
     re.I,
 )
 
@@ -191,13 +200,12 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
                     and not _PASSIVE_DUR_RE.search(sent)
                     and not _STORAGE_SENT_RE.search(sent)
                 ):
-                    tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", sent, maxsplit=1, flags=re.I)[0]
+                    tail = _ACTIVE_TAIL_PASSIVE_CUT_RE.split(sent, maxsplit=1)[0]
                 else:
                     prev_active_no_dur = False
                     continue
             else:
-                tail = cut[mv.start():]
-                tail = re.split(r"\b(?:then\s+)?(?:let\s+)?(?:cool|rest|chill|stand|sit|marinate|refrigerate)\b", tail, maxsplit=1, flags=re.I)[0]
+                tail = _ACTIVE_TAIL_PASSIVE_CUT_RE.split(cut[mv.start():], maxsplit=1)[0]
             durs = []
             for m in _DUR_TOKEN_RE.finditer(tail):
                 d = _dur_match_to_minutes(m)
@@ -220,7 +228,7 @@ def reconcile_omni_times(obj: dict, source_body: str = "") -> dict:
             else:
                 prev_active_no_dur = bool(
                     mv
-                    and not re.search(r"\b(?:cool|rest|chill|refrigerat|marinat|stand|sit|preheat)\b", sent, re.I)
+                    and not re.search(r"\b(?:cool|rest|chill|refrigerat|marinat|stand|sit|preheat|steep|infus|set\s+aside)\b", sent, re.I)
                 )
 
     cook_m = obj.get("cook_minutes")
@@ -284,8 +292,9 @@ def reconcile_omni_servings(obj: dict) -> dict:
         return obj
     m = _SERVINGS_RAW_RE.search(yraw)
     if m:
-        s1 = int(m.group(1) or m.group(3))
-        s2 = int(m.group(2) or m.group(4)) if (m.group(2) or m.group(4)) else s1
+        s1 = int(m.group(1) or m.group(3) or m.group(5))
+        s2_raw = m.group(2) or m.group(4) or m.group(6)
+        s2 = int(s2_raw) if s2_raw else s1
         if 1 <= s1 <= s2 <= 200:
             obj["servings_min"] = s1
             obj["servings_max"] = s2
@@ -714,7 +723,11 @@ def _count_src_line_hits(nk: str, norm_src_lns: list[str]) -> int:
 
 
 _META_ONLY_ING_ITEM_RE = re.compile(
-    r"^(?:MAKES|SERVES|YIELD|PREP(?:ARATION)?|COOK(?:ING)?|TOTAL\s+TIME|ACTIVE\s+TIME|PASSIVE\s+TIME|LEVEL|DIFFICULTY|STORAGE)\s*:?\s*(?:\d|EASY|MEDIUM|HARD|UP\s+TO|$)",
+    r"^(?:MAKES|SERVES|YIELD|PREP(?:ARATION)?|COOK(?:ING)?|TOTAL\s+TIME|ACTIVE\s+TIME|PASSIVE\s+TIME|LEVEL|DIFFICULTY|STORAGE)\s*:?\s*(?:\d|SERVES|MAKES|ABOUT|EASY|MEDIUM|HARD|UP\s+TO|$)",
+    re.I,
+)
+_NUTRITION_SINGLE_ITEM_RE = re.compile(
+    r"^(?:\d+(?:\.\d+)?\s*(?:mg|mcg|re|iu)\s+(?:potassium|phosphorus|calcium|cholesterol|vitamin\s+[a-z0-9]+)|vitamin\s+[a-z0-9]+\s+\d+(?:\.\d+)?\s*(?:%|mg|mcg|re|iu)?|of\s+\d+[- ]layer\s+cake,\s+without\s+frosting,\s+\d+g)\s*$",
     re.I,
 )
 
@@ -742,14 +755,14 @@ def reconcile_omni_ingredient_groups(obj: dict, source_body: str = "") -> dict:
         if not isinstance(g, dict):
             continue
         gname = g.get("group")
-        if isinstance(gname, str) and re.match(r"^\s*nutrition(?:al)?(?:\s+(?:information|facts|analysis|per\s+serving))?\s*:?\s*$", gname, re.I):
+        if isinstance(gname, str) and re.match(r"^\s*nutrition(?:al)?(?:\s+(?:information|facts|analysis|values?|per\s+serving|per\s+portion))*\s*:?\s*$", gname, re.I):
             continue
         raw_items = g.get("items") or []
         seen_in_g: dict[str, int] = {}
         items = []
         for it in raw_items:
             s_it = str(it)
-            if _NUTRITION_HDR_RE.match(s_it.strip()) or _NUTRITION_STAT_LINE_RE.search(s_it):
+            if _NUTRITION_HDR_RE.match(s_it.strip()) or _NUTRITION_STAT_LINE_RE.search(s_it) or _NUTRITION_SINGLE_ITEM_RE.match(s_it.strip()):
                 continue
             nk = _norm_dedup_key(s_it)
             if nk and seen_in_g.get(nk, 0) >= 1 and _src_hits(nk) <= seen_in_g[nk]:
@@ -918,12 +931,15 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
         pos += 1
 
     out_lines: list[str] = []
-    seen_in_section: set[str] = set()
+    seen_in_section: dict[str, int] = {}
     recent_bare_hdrs: set[str] = set()
+    ne_idx = 0
     for idx, ln in enumerate(lines):
         if idx in drop_idxs:
             continue
         s = ln.strip()
+        if s:
+            ne_idx += 1
         is_b, hkey = _is_dedup_line_boundary(s)
         if is_b:
             if not hkey or hkey not in recent_bare_hdrs:
@@ -946,9 +962,9 @@ def dedup_ocr_duplicate_lines(norm_text: str) -> str:
                 and not s.endswith((".", "!", "?"))
             )
             dkey = f"{nk}\n{_norm_dedup_key(next_s)}" if is_cont else nk
-            if dkey in seen_in_section:
+            if dkey in seen_in_section and (ne_idx - seen_in_section[dkey]) <= 2:
                 continue
-            seen_in_section.add(dkey)
+            seen_in_section[dkey] = ne_idx
         out_lines.append(ln)
     return "\n".join(out_lines)
 
@@ -994,7 +1010,10 @@ def strip_nutrition_footer_lines(text: str) -> str:
         if _NUTRITION_HDR_RE.match(s) or _NUTRITION_STAT_LINE_RE.search(s):
             skip_cont = 2
             continue
-        if skip_cont > 0 and s and _NUTRITION_CONT_RE.search(s) and ("|" in s or re.match(r"^(?:vitamin|\d+\s*(?:mg|g|cal|re))\b", s, re.I)):
+        if skip_cont > 0 and s and (
+            _NUTRITION_SINGLE_ITEM_RE.match(s)
+            or (_NUTRITION_CONT_RE.search(s) and ("|" in s or re.match(r"^(?:vitamin|\d+\s*(?:mg|g|cal|re))\b", s, re.I)))
+        ):
             skip_cont -= 1
             continue
         skip_cont = 0

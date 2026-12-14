@@ -617,3 +617,52 @@ def test_omni_alias_and_dietary_reconciliation():
     assert reconcile_omni_times({"passive_minutes": None, "method_steps": [{"text": "Cover and let the rice sit for 20 minutes."}]})["passive_minutes"] == 20
     assert "69mg potassium" not in normalize_step_and_footnote_markers("1 cup flour\nnutrition information per serving1 slice, 61g\n69mg potassium | 9RE vitamin A")
     assert reconcile_omni_ingredient_groups({**base, "ingredient_groups": [{"group": None, "items": ["1 cup flour", "Calories 518 | Total carbohydrate 43 g"]}, {"group": "Nutrition Information", "items": ["74mg potassium | 49RE vitamin A"]}]}, "")["ingredient_groups"] == [{"group": None, "items": ["1 cup flour"]}]
+
+
+def test_omni_compiler_wrapup_polish():
+    from engine.omni_compiler import (
+        dedup_ocr_duplicate_lines,
+        reconcile_omni_ingredient_groups,
+        reconcile_omni_servings,
+        reconcile_omni_times,
+    )
+
+    spaced = (
+        "1 tbsp (15 ml) olive oil\n"
+        "1 large onion, diced finely\n"
+        "1 lb ground beef\n"
+        "1 tsp ground cumin\n"
+        "1 tbsp (15 ml) olive oil\n"
+        "2 tbsp butter"
+    )
+    assert dedup_ocr_duplicate_lines(spaced).count("1 tbsp (15 ml) olive oil") == 2
+    assert dedup_ocr_duplicate_lines("1 T. cinnamon\n1 T. cinnamon") == "1 T. cinnamon"
+
+    assert reconcile_omni_servings({"yield_raw": "Serves 2 greedy people, or 4", "servings_min": None, "servings_max": None})["servings_min"] == 2
+    assert reconcile_omni_servings({"yield_raw": "FOR 1 GOOD-SIZED TERRINE", "servings_min": None, "servings_max": None})["servings_min"] is None
+
+    cleaned = reconcile_omni_ingredient_groups(
+        {
+            "ingredient_groups": [
+                {"group": "Main", "items": ["5g sodium nitrite", "103mg potassium"]},
+                {"group": "Nutrition per serving", "items": ["Calories 478 | Total carbohydrate 88 g"]},
+            ]
+        },
+        source_body="5g sodium nitrite",
+    )
+    assert [g["group"] for g in cleaned["ingredient_groups"]] == ["Main"]
+    assert cleaned["ingredient_groups"][0]["items"] == ["5g sodium nitrite"]
+
+    t = reconcile_omni_times(
+        {
+            "cook_minutes": 15,
+            "passive_minutes": None,
+            "method_steps": [
+                {"text": "Sear for 15 minutes."},
+                {"text": "Transfer to the oven for 45 minutes."},
+                {"text": "Set pie in the fridge until chilled, at least 6 hours."},
+            ],
+        },
+        "",
+    )
+    assert t["cook_minutes"] == 60 and t["passive_minutes"] == 360
