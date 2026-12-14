@@ -992,7 +992,8 @@ _NUTRITION_STAT_LINE_RE = re.compile(
     r"|\b(?:potassium|phosphorus|calcium|vitamin\s+[a-z0-9]+|cholesterol|sodium)\b.*\|"
     r"|\b\d+\s*k?cal\b.*\|.*\b\d+\s*g\s+(?:fat|protein)\b"
     r"|\bcalories\s+\d+\b.*\|"
-    r"|\bprotein\s+\d+\s*g\b.*\|.*\bsodium\s+\d+\s*mg\b",
+    r"|\bprotein\s+\d+\s*g\b.*\|.*\bsodium\s+\d+\s*mg\b"
+    r"|\bsugars?\s+\d+\s*g\b.*\|\s*(?:total\s+)?fat\s+\d+\s*g\b",
     re.I,
 )
 _NUTRITION_CONT_RE = re.compile(
