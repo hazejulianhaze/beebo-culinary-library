@@ -990,7 +990,9 @@ _NUTRITION_HDR_RE = re.compile(r"^\s*nutrition(?:al)?\s+(?:information|facts|ana
 _NUTRITION_STAT_LINE_RE = re.compile(
     r"(?:\||\bcal(?:ories)?\b).*\b(?:potassium|phosphorus|calcium|vitamin\s+[a-z0-9]+|cholesterol|sodium|carbohydrates?|dietary\s+fiber)\b"
     r"|\b(?:potassium|phosphorus|calcium|vitamin\s+[a-z0-9]+|cholesterol|sodium)\b.*\|"
-    r"|\b\d+\s*k?cal\b.*\|.*\b\d+\s*g\s+(?:fat|protein)\b",
+    r"|\b\d+\s*k?cal\b.*\|.*\b\d+\s*g\s+(?:fat|protein)\b"
+    r"|\bcalories\s+\d+\b.*\|"
+    r"|\bprotein\s+\d+\s*g\b.*\|.*\bsodium\s+\d+\s*mg\b",
     re.I,
 )
 _NUTRITION_CONT_RE = re.compile(
