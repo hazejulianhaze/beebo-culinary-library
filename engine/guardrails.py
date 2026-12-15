@@ -516,7 +516,11 @@ def are_distinct_sibling_variations(card_a: dict[str, Any], card_b: dict[str, An
     swallowed = (len(ta) >= 5 and ta in lb) or (len(tb) >= 5 and tb in la)
     if swallowed:
         return False
-    if len(qa - qb) < 2 or len(qb - qa) < 2:
+    enough_exclusive = (
+        (len(qa - qb) >= 2 and len(qb - qa) >= 2)
+        or (len(qa - qb) >= 1 and len(qb - qa) >= 1 and len(qa & qb) == 0)
+    )
+    if not enough_exclusive:
         return False
     min_prose = max(1, min(len(pa), len(pb)))
     shared_ratio = len(pa & pb) / min_prose
@@ -560,3 +564,71 @@ def detect_duplicate_bodies(cards: list[dict[str, Any]]) -> dict[str, str]:
             seen_profiles.append((fn, pg, c, pset))
 
     return flagged
+
+
+def verify_cross_card_distinct(
+    host_card: dict[str, Any],
+    partner_card: dict[str, Any],
+    *,
+    chat_fn=None,
+    model: str | None = None,
+) -> tuple[bool, str]:
+    """Fail-closed side-by-side verifier for `duplicate-body` flags.
+    Returns `(True, reason)` ONLY when both cards are provably distinct recipes."""
+    def _clean_lines(content: str) -> list[str]:
+        return [
+            ln.strip()
+            for ln in (content or "").splitlines()
+            if ln.strip() and not ln.strip().startswith(("# ", "Pages:", "Source:"))
+        ]
+
+    a_raw = _clean_lines(host_card.get("content") or "")
+    b_raw = _clean_lines(partner_card.get("content") or "")
+    a_set = {_norm_compare_line(ln) for ln in a_raw if _norm_compare_line(ln)}
+    b_set = {_norm_compare_line(ln) for ln in b_raw if _norm_compare_line(ln)}
+    shared = len(a_set & b_set)
+    denom = max(1, min(len(a_set), len(b_set)))
+    sr = shared / denom
+
+    ta = re.sub(r"[^a-z0-9]+", " ", str(host_card.get("title") or "").lower()).strip()
+    tb = re.sub(r"[^a-z0-9]+", " ", str(partner_card.get("title") or "").lower()).strip()
+    a_body_low = (host_card.get("content") or "").lower()
+    b_body_low = (partner_card.get("content") or "").lower()
+    swallowed = bool(
+        (len(ta) >= 5 and ta in b_body_low)
+        or (len(tb) >= 5 and tb in a_body_low)
+    )
+    if sr >= 0.45 or swallowed:
+        return False, f"high_overlap_or_swallowed(sr={sr:.2f})"
+
+    if sr == 0.0 and shared == 0 and ta and tb and ta != tb:
+        return True, "verified_distinct_sibling: 0 shared lines and distinct titles"
+
+    if chat_fn is None:
+        return False, "llm_disabled"
+
+    def _pair_excerpt(lines: list[str]) -> list[str]:
+        if len(lines) <= 45:
+            return lines
+        return lines[:30] + ["..."] + lines[-15:]
+
+    sys_p = "Compare two cookbook recipe cards side-by-side and return JSON only."
+    usr_p = (
+        "Compare these two adjacent cookbook recipe cards side-by-side.\n"
+        'Return ONLY JSON: {"same_or_merged": bool, "reason": str}.\n'
+        "Set same_or_merged=true if they are duplicates of the same recipe, continuation halves, "
+        "or one swallows/corrupts the other. Set same_or_merged=false ONLY if they are clearly "
+        "two distinct recipes.\n\n"
+        f"CARD A: {host_card.get('title')} (pages={host_card.get('pages')})\n"
+        + "\n".join(_pair_excerpt(a_raw))
+        + "\n\n"
+        f"CARD B: {partner_card.get('title')} (pages={partner_card.get('pages')})\n"
+        + "\n".join(_pair_excerpt(b_raw))
+    )
+    try:
+        resp = chat_fn(sys_p, usr_p, model=model)
+        if isinstance(resp, dict) and resp.get("same_or_merged") is False:
+            return True, f"verified_distinct_sibling: {str(resp.get('reason') or '')[:160]}"
+    except Exception as exc:
+        return False, f"pair_check_error:{type(exc).__name__}"
+    return False, "pair_check_not_distinct"

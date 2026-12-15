@@ -17,8 +17,9 @@ from engine.guardrails import (
     clean_ocr_text,
     trim_blank_pages_from_markdown,
     validate_and_normalize_omni,
+    verify_cross_card_distinct,
 )
-from engine.library_db import rebuild_library_db, slugify, sweep_second_look
+from engine.library_db import parse_recipe_markdown, rebuild_library_db, slugify, sweep_second_look
 from engine.omni_compiler import (
     OMNI_SCHEMA_VERSION,
     choose_omni_options,
@@ -333,8 +334,32 @@ def ingest_book(
                 verdict = str(jres.get("verdict") or "needs_fixing").lower()
                 if verdict not in ("fine", "needs_fixing"):
                     verdict = "needs_fixing"
+                reason_str = str(jres.get("reason") or "")
+                if verdict == "fine":
+                    dup_notes = [
+                        str(c.get("note") or "")
+                        for c in (f.get("checks") or [])
+                        if c.get("code") == "duplicate-body"
+                    ]
+                    if dup_notes:
+                        m_part = re.search(r"with\s+([^\s]+\.md)\s+nearby", dup_notes[0])
+                        partner_p = (rec_dir / m_part.group(1)) if m_part else None
+                        if partner_p is not None and partner_p.is_file():
+                            host_c = parse_recipe_markdown(md_p, stem)
+                            partner_c = parse_recipe_markdown(partner_p, stem)
+                            is_distinct, pair_reason = verify_cross_card_distinct(
+                                host_c, partner_c, chat_fn=chat_json, model=active_model
+                            )
+                            if is_distinct:
+                                reason_str = f"{reason_str} ({pair_reason})".strip()
+                            else:
+                                verdict = "needs_fixing"
+                                reason_str = "Cross-card duplicate check could not prove distinct recipes."
+                        else:
+                            verdict = "needs_fixing"
+                            reason_str = "Cross-card duplicate check could not prove distinct recipes."
                 f["judge_verdict"] = verdict
-                f["judge_reason"] = str(jres.get("reason") or "")
+                f["judge_reason"] = reason_str
                 if verdict == "fine":
                     f["dismissed"] = True
                     f["resolved_via"] = "chef_gemma_fine"

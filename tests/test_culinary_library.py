@@ -666,3 +666,60 @@ def test_omni_compiler_wrapup_polish():
         "",
     )
     assert t["cook_minutes"] == 60 and t["passive_minutes"] == 360
+
+
+def test_one_ingredient_disjoint_siblings_distinct():
+    from engine.guardrails import are_distinct_sibling_variations
+
+    shared = (
+        "Preheat the oven to 200C and place the bones in a roasting pan.\n"
+        "Roast until deep golden brown, about 40 minutes.\n"
+        "Simmer gently for 4 hours, strain and reduce.\n"
+    )
+    a = {"title": "Pork Glaze", "content": f"4 kg pork bones\nPlace the pork bones in a single layer in a roasting pan.\n{shared}"}
+    b = {"title": "Veal Glaze", "content": f"4 kg veal bones\nStore the veal glaze in sealed containers for up to 1 week.\n{shared}"}
+    assert are_distinct_sibling_variations(a, b) is True
+
+    dup = {"title": "Pork Glaze Copy", "content": f"4 kg pork bones\n{shared}"}
+    assert are_distinct_sibling_variations(a, dup) is False
+
+
+def test_verify_cross_card_distinct_deterministic_and_llm_head_tail():
+    from engine.guardrails import verify_cross_card_distinct
+
+    c_zero_a = {"title": "Pickled Dates", "pages": [10], "content": "1 cup dates\n1 cup vinegar\nSimmer dates."}
+    c_zero_b = {"title": "Pickled Mustard", "pages": [11], "content": "1 cup mustard seeds\n1 cup verjus\nBoil seeds."}
+    ok0, r0 = verify_cross_card_distinct(c_zero_a, c_zero_b, chat_fn=None)
+    assert ok0 is True and r0.startswith("verified_distinct_sibling:")
+
+    c_high = {"title": "Pickled Dates Copy", "pages": [12], "content": "1 cup dates\n1 cup vinegar\nSimmer dates."}
+    ok_h, r_h = verify_cross_card_distinct(c_zero_a, c_high, chat_fn=None)
+    assert ok_h is False and r_h.startswith("high_overlap_or_swallowed")
+
+    head = [f"1 tbsp ingredient {i}" for i in range(1, 41)]
+    tail = [f"Step {i}: bake and finish." for i in range(1, 16)]
+    long_a = {"title": "Long Fruit Tart", "pages": [20], "content": "1 cup water\n" + "\n".join(head + tail)}
+    short_b = {"title": "Short Herb Tart", "pages": [22], "content": "1 cup water\n2 tbsp herbs\nBake."}
+
+    captured = {}
+
+    def _chat_ok(sys_p, usr_p, model=None):
+        captured["usr_p"] = usr_p
+        return {"same_or_merged": False, "reason": "Distinct tart recipes."}
+
+    ok_llm, _ = verify_cross_card_distinct(long_a, short_b, chat_fn=_chat_ok)
+    assert ok_llm is True
+    assert "1 tbsp ingredient 1" in captured["usr_p"]
+    assert "Step 15: bake and finish." in captured["usr_p"]
+    assert "\n...\n" in captured["usr_p"]
+
+    ok_same, r_same = verify_cross_card_distinct(
+        long_a, short_b, chat_fn=lambda *a, **kw: {"same_or_merged": True, "reason": "Same."}
+    )
+    assert ok_same is False and r_same == "pair_check_not_distinct"
+
+    def _boom(*a, **kw):
+        raise RuntimeError("offline")
+
+    ok_err, r_err = verify_cross_card_distinct(long_a, short_b, chat_fn=_boom)
+    assert ok_err is False and r_err == "pair_check_error:RuntimeError"
